@@ -1,0 +1,41 @@
+Package: lmmnn
+Type: Package
+Title: Random Effects in Deep Neural Networks ('LMMNN')
+Version: 0.1.0
+Authors@R:
+    person("John", "Muschelli", email = "jmusche1@jh.edu", role = c("aut", "cre"))
+Description: An R interface, via 'reticulate', to the 'Python' 'lmmnn' library
+    implementing 'LMMNN' (Simchoni and Rosset, 2023,
+    <https://jmlr.org/papers/v24/22-0501.html>): a dense neural network f(X)
+    trained jointly with the variance components of a linear (or logistic)
+    mixed model by minimising the mixed-model negative log-likelihood, with
+    random effects predicted by their best linear unbiased predictor.
+    Supports crossed random intercepts, random slopes on time
+    (longitudinal data), Gaussian-process spatial random effects with
+    kriging, and binary outcomes, through an 'lme4'-style formula interface.
+License: GPL-3
+URL: https://github.com/muschellij2/lmmnn
+BugReports: https://github.com/muschellij2/lmmnn/issues
+Depends:
+    R (>= 4.1.0)
+Imports:
+    graphics,
+    nlme,
+    reformulas,
+    reticulate (>= 1.41),
+    stats,
+    utils
+Suggests:
+    knitr,
+    lme4,
+    rmarkdown,
+    testthat (>= 3.0.0),
+    withr
+VignetteBuilder: knitr
+Config/testthat/edition: 3
+Encoding: UTF-8
+Roxygen: list(markdown = TRUE)
+SystemRequirements: Python (>= 3.10, < 3.13) with the 'lmmnn' and
+    'tensorflow' (>= 2.16) modules; provisioned automatically by
+    'reticulate' (>= 1.41) on first use.
+Config/roxygen2/version: 8.1.1

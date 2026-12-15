@@ -1,0 +1,17 @@
+bibentry(
+  bibtype = "Article",
+  title = "Integrating Random Effects in Deep Neural Networks",
+  author = c(person("Giora", "Simchoni"), person("Saharon", "Rosset")),
+  journal = "Journal of Machine Learning Research",
+  year = "2023",
+  volume = "24",
+  number = "156",
+  pages = "1--57",
+  url = "https://jmlr.org/papers/v24/22-0501.html",
+  textVersion = paste(
+    "Simchoni, G. and Rosset, S. (2023).",
+    "Integrating Random Effects in Deep Neural Networks.",
+    "Journal of Machine Learning Research, 24(156), 1-57.",
+    "https://jmlr.org/papers/v24/22-0501.html"
+  )
+)

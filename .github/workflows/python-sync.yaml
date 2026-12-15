@@ -1,0 +1,36 @@
+# Weekly check that the pinned Python lmmnn commit matches the fork's
+# tracked pylmmnn branch (feat/estimator) and that the fork has no unmerged upstream commits.
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+name: python-sync
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: r-lib/actions/setup-r@v2
+      - name: Compare pinned commit with the fork and upstream
+        id: check
+        run: |
+          set +e
+          Rscript tools/check-python-sync.R > sync.txt 2>&1
+          status=$?
+          cat sync.txt
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+      - name: Open or update an issue on drift
+        if: steps.check.outputs.status != '0'
+        run: |
+          title="Python lmmnn is out of sync with the pinned commit"
+          body="$(printf 'Automated weekly check (%s):\n\n```\n%s\n```' "$(date -u +%F)" "$(cat sync.txt)")"
+          num=$(gh issue list --state open --search "$title in:title" --json number --jq '.[0].number')
+          if [ -n "$num" ]; then gh issue comment "$num" --body "$body"; else gh issue create --title "$title" --body "$body"; fi

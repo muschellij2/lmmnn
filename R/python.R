@@ -1,0 +1,112 @@
+# Python-side management -------------------------------------------------------
+
+# The Python library is pinned to a commit of the `feat/estimator` branch of
+# https://github.com/muschellij2/pylmmnn (PR #4, stacked on #2 and #3). Keep this in sync with that
+# branch; `tools/check-python-sync.R` and the `python-sync` workflow compare it
+# against the fork and against upstream (gsimchoni/lmmnn).
+.lmmnn_python_repo <- "https://github.com/muschellij2/pylmmnn"
+.lmmnn_python_ref <- "0572f7851cf5f6c04b1de6f341da4c3235c34c55"
+.lmmnn_python_version <- ">=3.10,<3.13"
+.lmmnn_tensorflow <- "tensorflow>=2.16"
+# Intel macOS only has TensorFlow 2.16 (numpy < 2); Keras >= 3.16 calls
+# np.array(copy=None), which needs numpy >= 2, so model saving breaks there.
+.lmmnn_keras_pin <- "keras<3.16; platform_system == 'Darwin' and platform_machine == 'x86_64'"
+
+# populated in .onLoad (lazy: nothing is imported until first use)
+.lmmnn_py <- NULL
+.keras_py <- NULL
+
+lmmnn_requirement <- function(ref = .lmmnn_python_ref) {
+  override <- Sys.getenv("LMMNN_PY_REQUIREMENT", "")
+  if (nzchar(override)) return(override)
+  sprintf("lmmnn @ git+%s@%s", .lmmnn_python_repo, ref)
+}
+
+.onLoad <- function(libname, pkgname) {
+  # Declares requirements for reticulate's ephemeral (uv-managed) environment.
+  # Nothing is installed here: provisioning happens only when Python is first
+  # initialised, and only if the user has not selected their own environment.
+  reticulate::py_require(
+    c(lmmnn_requirement(), .lmmnn_tensorflow, .lmmnn_keras_pin),
+    python_version = .lmmnn_python_version
+  )
+  utils::assignInMyNamespace(".lmmnn_py", reticulate::import("lmmnn", delay_load = TRUE, convert = FALSE))
+  utils::assignInMyNamespace(".keras_py", reticulate::import("keras", delay_load = TRUE, convert = FALSE))
+  invisible()
+}
+
+#' Is the Python lmmnn library available?
+#'
+#' Checks whether the Python `lmmnn` module (and hence TensorFlow) can be
+#' imported. By default this does **not** start Python: initialising Python
+#' through reticulate's ephemeral environment can download TensorFlow
+#' (hundreds of MB), which must not happen as a side effect of, e.g., running
+#' package checks. Python is initialised only if it is already running, if
+#' `initialize = TRUE`, or if the environment variable `LMMNN_TEST_PYTHON` is
+#' `"true"` (used by the test suite and continuous integration).
+#'
+#' @param initialize Logical; allow initialising Python (and provisioning the
+#'   environment declared with [reticulate::py_require()]) to answer.
+#' @return `TRUE` or `FALSE`.
+#' @export
+#' @examples
+#' lmmnn_available()
+lmmnn_available <- function(initialize = FALSE) {
+  allowed <- isTRUE(initialize) ||
+    reticulate::py_available(initialize = FALSE) ||
+    isTRUE(as.logical(Sys.getenv("LMMNN_TEST_PYTHON", "false")))
+  if (!allowed) return(FALSE)
+  tryCatch(reticulate::py_module_available("lmmnn"), error = function(e) FALSE)
+}
+
+#' Install the Python lmmnn library into an environment of your own
+#'
+#' Most users do not need this: with reticulate (>= 1.41) the package declares
+#' its Python requirements with [reticulate::py_require()] and an ephemeral
+#' environment is provisioned on first use. Use `install_lmmnn()` if you manage
+#' your own virtualenv or conda environment; then select it with
+#' [reticulate::use_virtualenv()] / [reticulate::use_condaenv()] (or the
+#' `RETICULATE_PYTHON` environment variable) *before* Python is initialised.
+#'
+#' @param envname Name of (or path to) the environment to install into.
+#' @param method Installation method, passed to [reticulate::py_install()].
+#' @param ref Git reference (commit, branch or tag) of the Python package to
+#'   install. Defaults to the commit this version of the R package was tested
+#'   against.
+#' @param tensorflow Requirement string for TensorFlow.
+#' @param ... Further arguments to [reticulate::py_install()].
+#' @return Invisibly, the result of [reticulate::py_install()].
+#' @export
+#' @examples
+#' \dontrun{
+#' install_lmmnn(envname = "r-lmmnn")
+#' reticulate::use_virtualenv("r-lmmnn")
+#' }
+install_lmmnn <- function(envname = "r-lmmnn", method = "auto",
+                          ref = .lmmnn_python_ref,
+                          tensorflow = .lmmnn_tensorflow, ...) {
+  invisible(reticulate::py_install(
+    c(lmmnn_requirement(ref), tensorflow, .lmmnn_keras_pin),
+    envname = envname, method = method, pip = TRUE, ...
+  ))
+}
+
+check_python <- function() {
+  if (!reticulate::py_module_available("lmmnn")) {
+    stop("The Python module 'lmmnn' is not available. With reticulate >= 1.41 it ",
+         "is provisioned automatically; if you selected your own Python ",
+         "environment, run install_lmmnn() into it.", call. = FALSE)
+  }
+  invisible(TRUE)
+}
+
+py_is_live <- function(x) {
+  !is.null(x) && inherits(x, "python.builtin.object") && !reticulate::py_is_null_xptr(x)
+}
+
+# explicit conversion of convert = FALSE objects
+pyr <- function(x) reticulate::py_to_r(x)
+py_none_or <- function(x, f = identity) {
+  v <- pyr(x)
+  if (is.null(v)) NULL else f(v)
+}

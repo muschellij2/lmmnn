@@ -1,0 +1,8 @@
+^.*\.Rproj$
+^\.Rproj\.user$
+^\.github$
+^tools$
+^LICENSE\.md$
+^README\.Rmd$
+^vignettes/lmmnn\.Rmd\.orig$
+^cran-comments\.md$

@@ -1,0 +1,61 @@
+# R CMD check with Python (the tests that need Python run) on macOS, Ubuntu,
+# Windows, plus a job without Python (all Python-dependent tests skip; the
+# vignette is precomputed, so it builds without Python).
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+name: R-CMD-check
+
+permissions: read-all
+
+jobs:
+  R-CMD-check:
+    runs-on: ${{ matrix.config.os }}
+    name: ${{ matrix.config.os }} (${{ matrix.config.r }}) ${{ matrix.config.python && 'with' || 'without' }} Python
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        config:
+          - {os: macos-latest,   r: 'release', python: true}
+          - {os: windows-latest, r: 'release', python: true}
+          - {os: ubuntu-latest,  r: 'devel',   python: true, http-user-agent: 'release'}
+          - {os: ubuntu-latest,  r: 'release', python: true}
+          - {os: ubuntu-latest,  r: 'release', python: false}
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      R_KEEP_PKG_SOURCE: yes
+      TF_CPP_MIN_LOG_LEVEL: "2"
+      # with Python: let reticulate provision the py_require() environment (uv)
+      LMMNN_TEST_PYTHON: ${{ matrix.config.python && 'true' || 'false' }}
+      # the Python tests use skip_on_cran(); run them in the jobs that have Python
+      NOT_CRAN: ${{ matrix.config.python && 'true' || 'false' }}
+      # without Python: make sure reticulate cannot find or provision one
+      RETICULATE_PYTHON: ${{ !matrix.config.python && '/nonexistent/python' || '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: r-lib/actions/setup-pandoc@v2
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: ${{ matrix.config.r }}
+          http-user-agent: ${{ matrix.config.http-user-agent }}
+          use-public-rspm: true
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          extra-packages: any::rcmdcheck, local::.
+          needs: check
+      - name: Provision Python (lmmnn + TensorFlow) once, outside the check
+        if: matrix.config.python
+        shell: Rscript {0}
+        run: |
+          library(lmmnn)
+          stopifnot(lmmnn_available(initialize = TRUE))
+          print(reticulate::py_config())
+      - uses: r-lib/actions/check-r-package@v2
+        with:
+          upload-snapshots: true
+          args: 'c("--no-manual", "--as-cran")'
+          build_args: 'c("--no-manual")'

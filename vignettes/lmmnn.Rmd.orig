@@ -1,0 +1,190 @@
+---
+title: "Random effects in deep neural networks with lmmnn"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Random effects in deep neural networks with lmmnn}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+# This is the *source* of the vignette. It needs Python and is knitted by
+# tools/precompute-vignette.R into vignettes/lmmnn.Rmd, which is what
+# R CMD build uses, so building the package never needs Python.
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", fig.path = "figures/",
+                      fig.width = 6, fig.height = 4, dpi = 96)
+Sys.setenv(TF_CPP_MIN_LOG_LEVEL = "3")
+```
+
+`lmmnn` fits LMMNN (Simchoni and Rosset, 2023): a dense neural network
+$f(X)$ trained *jointly* with the variance components of a mixed model,
+
+$$y = f(X) + Zb + \varepsilon,\qquad b \sim N(0, D),\ \varepsilon \sim N(0, \sigma^2_e I),$$
+
+by minimising the mixed-model negative log-likelihood on minibatches. After
+training, the random effects are predicted by their BLUP
+$\hat b = D Z^\top V^{-1}(y - \hat f(X))$. The computation runs in the Python
+`lmmnn` library via reticulate; the random-effect structure is written in
+`lme4` syntax.
+
+```{r setup}
+library(lmmnn)
+lmmnn_available(initialize = TRUE)
+f_true <- function(x1, x2, x3) cos(2 * x1) + x2^2 + x1 * x3
+ctl <- lmmnn_control(hidden_units = c(32, 16), epochs = 60)
+```
+
+## Random intercepts
+
+```{r intercepts}
+set.seed(1)
+n <- 5000; q <- 100
+d <- data.frame(x1 = runif(n, -1, 1), x2 = runif(n, -1, 1), x3 = runif(n, -1, 1),
+                school = factor(sprintf("s%03d", sample(q, n, TRUE))))
+b <- setNames(rnorm(q, sd = sqrt(2)), sprintf("s%03d", 1:q))
+d$y <- f_true(d$x1, d$x2, d$x3) + b[as.character(d$school)] + rnorm(n)
+train <- d[1:4000, ]; test <- d[4001:n, ]
+
+fit <- lmmnn(y ~ x1 + x2 + x3 + (1 | school), train, seed = 1, control = ctl)
+fit
+```
+
+The BLUPs are keyed by the original levels, like `lme4::ranef()`:
+
+```{r ranef}
+head(ranef(fit)$school)
+cor(ranef(fit)$school[[1]], b[rownames(ranef(fit)$school)])
+```
+
+`predict()` includes the random effects by default; `re.form = NA` gives the
+network alone, and unseen levels get a random effect of 0:
+
+```{r predict}
+mse <- function(p) mean((p - test$y)^2)
+c(with_re = mse(predict(fit, test)), fixed_only = mse(predict(fit, test, re.form = NA)))
+plot(fit)
+```
+
+### Comparison with lme4
+
+The true $f$ is non-linear; a linear mixed model with the same random
+structure cannot capture it, which inflates its residual variance:
+
+```{r lme4-intercepts}
+lmm <- lme4::lmer(y ~ x1 + x2 + x3 + (1 | school), train)
+lme4::VarCorr(lmm)
+c(lmmnn = mse(predict(fit, test)), lmer = mse(predict(lmm, test, allow.new.levels = TRUE)))
+```
+
+With `hidden_units = integer(0)` the network is linear and LMMNN is an
+ordinary (ML) linear mixed model, so it should agree with `lmer`:
+
+```{r lme4-linear}
+d$y_lin <- 1 + d$x1 - 0.5 * d$x2 + b[as.character(d$school)] + rnorm(n)
+lin <- lmmnn(y_lin ~ x1 + x2 + x3 + (1 | school), d, seed = 1,
+             control = lmmnn_control(hidden_units = integer(0), epochs = 200,
+                                     learning_rate = 0.01, patience = 20))
+ref <- lme4::lmer(y_lin ~ x1 + x2 + x3 + (1 | school), d, REML = FALSE)
+cbind(lmmnn = as.data.frame(VarCorr(lin))$vcov,
+      lmer = as.data.frame(lme4::VarCorr(ref))$vcov)
+cor(ranef(lin)$school[[1]], lme4::ranef(ref)$school[[1]])
+```
+
+## Random slopes (longitudinal data)
+
+`(1 + t | subject)` gives a random intercept and slope with their
+correlation; `(1 + poly(t, 2) | subject)` adds a random coefficient on
+$t^2$ (raw powers of time are used), and `||` fixes the correlations at 0.
+
+```{r slopes}
+set.seed(2)
+q <- 80
+dl <- data.frame(x1 = runif(n, -1, 1), x2 = runif(n, -1, 1), x3 = runif(n, -1, 1),
+                 subject = sample(q, n, TRUE), t = runif(n))
+B <- matrix(rnorm(2 * q), q) %*% chol(matrix(c(1, 0.3, 0.3, 0.5), 2))
+dl$y <- f_true(dl$x1, dl$x2, dl$x3) + B[dl$subject, 1] + B[dl$subject, 2] * dl$t +
+  rnorm(n, sd = 0.5)
+fit_s <- lmmnn(y ~ x1 + x2 + x3 + (1 + t | subject), dl, seed = 1, control = ctl)
+VarCorr(fit_s)
+lme4::VarCorr(lme4::lmer(y ~ x1 + x2 + x3 + (1 + t | subject), dl))
+```
+
+## Spatial random effects
+
+`gp(lon, lat)` adds a Gaussian-process random effect with kernel
+$\sigma^2_b \exp(-\|s - s'\|^2 / 2\ell^2)$. `predict()` krigs to new
+coordinates.
+
+```{r spatial}
+set.seed(4)
+q <- 60
+locs <- matrix(runif(2 * q, -5, 5), q)
+bs <- as.numeric(t(chol(1.5 * exp(-as.matrix(dist(locs))^2 / 4) + diag(1e-8, q))) %*% rnorm(q))
+li <- sample(q, n, TRUE)
+ds <- data.frame(x1 = runif(n, -1, 1), x2 = runif(n, -1, 1), x3 = runif(n, -1, 1),
+                 lon = locs[li, 1], lat = locs[li, 2])
+ds$y <- f_true(ds$x1, ds$x2, ds$x3) + bs[li] + rnorm(n, sd = 0.5)
+fit_sp <- lmmnn(y ~ x1 + x2 + x3 + gp(lon, lat), ds, seed = 1, control = ctl)
+VarCorr(fit_sp)
+re <- ranef(fit_sp)$gp
+plot(bs[match(re$lon, locs[, 1])], re$b, xlab = "true effect", ylab = "BLUP")
+abline(0, 1)
+
+# kriging on a grid of new locations
+grid <- expand.grid(lon = seq(-5, 5, length.out = 40), lat = seq(-5, 5, length.out = 40))
+grid$x1 <- grid$x2 <- grid$x3 <- 0
+grid$b <- predict(fit_sp, grid) - predict(fit_sp, grid, re.form = NA)
+image(unique(grid$lon), unique(grid$lat), matrix(grid$b, 40), xlab = "lon", ylab = "lat",
+      col = hcl.colors(30, "Blue-Red 3"))
+points(locs, pch = 20, cex = 0.6)
+```
+
+## Binary outcomes (GLMM)
+
+`family = binomial()` with a single random intercept fits a logistic
+LMMNN; `predict()` returns $P(y = 1)$ (or the logit with `type = "link"`).
+
+```{r glmm}
+set.seed(5)
+q <- 100
+dg <- data.frame(x1 = runif(n, -1, 1), x2 = runif(n, -1, 1), x3 = runif(n, -1, 1),
+                 cluster = sample(q, n, TRUE))
+bg <- rnorm(q)
+dg$y <- rbinom(n, 1, plogis(f_true(dg$x1, dg$x2, dg$x3) - 1 + bg[dg$cluster]))
+fit_g <- lmmnn(y ~ x1 + x2 + x3 + (1 | cluster), dg[1:4000, ], family = binomial(),
+               seed = 1, control = ctl)
+VarCorr(fit_g)
+p <- predict(fit_g, dg[4001:n, ])
+summary(p)
+glmm <- lme4::glmer(y ~ x1 + x2 + x3 + (1 | cluster), dg[1:4000, ], family = binomial())
+lme4::VarCorr(glmm)
+```
+
+## Saving models
+
+Python objects do not survive `saveRDS()`, but an `lmmnn` fit keeps its
+estimates in R and the network weights as bytes, so it can be saved and
+re-loaded; the network is rebuilt in Python on first use:
+
+```{r save}
+f <- tempfile(fileext = ".rds")
+saveRDS(fit, f)
+fit2 <- readRDS(f)
+all.equal(predict(fit, test), predict(fit2, test))
+```
+
+## Reproducibility
+
+`seed` is passed to the Python estimator's `random_state`, which seeds Python,
+NumPy and TensorFlow. Results are reproducible only on the same TensorFlow
+build.
+
+```{r session}
+fit$python
+```
+
+## Reference
+
+Simchoni, G. and Rosset, S. (2023). Integrating Random Effects in Deep Neural
+Networks. *Journal of Machine Learning Research*, 24(156), 1--57.
+<https://jmlr.org/papers/v24/22-0501.html>

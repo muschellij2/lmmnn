@@ -1,6 +1,7 @@
 #!/usr/bin/env Rscript
 # Check that the R package's pinned Python lmmnn commit is in sync with
-#   * the fork's `feat/estimator` branch (muschellij2/pylmmnn, PR #4),
+#   * the fork's tracked branch (muschellij2/pylmmnn: `fix/clip-constraint`, PR #6,
+#     until it is merged into `feat/estimator`, PR #4),
 #   * upstream gsimchoni/lmmnn `main` (new upstream commits not yet merged in),
 #   * optionally a local clone (default ../pylmmnn): its copy of the tracked
 #     branch vs the fork (unpushed / un-pulled commits); checkout shown as info.
@@ -15,7 +16,7 @@ local_clone <- if (length(args)) args[1] else file.path("..", "pylmmnn")
 src <- readLines(file.path("R", "python.R"))
 pinned <- sub('.*"([0-9a-f]{40})".*', "\\1", grep("^\\.lmmnn_python_ref <-", src, value = TRUE))
 fork <- "muschellij2/pylmmnn"; upstream <- "gsimchoni/lmmnn"
-branch <- Sys.getenv("LMMNN_PY_BRANCH", "feat/estimator")   # branch the pin should track
+branch <- Sys.getenv("LMMNN_PY_BRANCH", "fix/clip-constraint")  # feat/estimator once PR #6 is merged   # branch the pin should track
 
 remote_head <- function(repo, ref) {
   out <- system2("git", c("ls-remote", sprintf("https://github.com/%s", repo), ref), stdout = TRUE)

@@ -24,6 +24,9 @@ Python is handled for you: with reticulate (>= 1.41) the package declares its
 Python requirements (the `lmmnn` library and TensorFlow >= 2.16) with
 `reticulate::py_require()`, and an isolated environment is provisioned the
 first time a model is fitted. Nothing is installed when the package is loaded.
+To choose the Python version of that environment, set `LMMNN_PYTHON_VERSION`
+(e.g. `"3.11"`) before loading the package, or call
+`py_require_lmmnn(python_version = "3.11")` before Python starts.
 
 If you prefer your own environment:
 

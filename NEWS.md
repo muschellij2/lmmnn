@@ -12,6 +12,7 @@
   `formula`, `family`.
 * Fitted models keep all estimates in R and the network weights as bytes, so
   they survive `saveRDS()`/`readRDS()`; `save_lmmnn()`/`load_lmmnn()`.
-* Python requirements are declared with `reticulate::py_require()`;
+* Python requirements are declared with `reticulate::py_require()` via
+  `py_require_lmmnn()` (Python version from `LMMNN_PYTHON_VERSION`);
   `lmmnn_available()` and `install_lmmnn()` for users with their own
   environment.

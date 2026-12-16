@@ -22,14 +22,44 @@ lmmnn_requirement <- function(ref = .lmmnn_python_ref) {
   sprintf("lmmnn @ git+%s@%s", .lmmnn_python_repo, ref)
 }
 
+#' Declare the Python requirements of lmmnn
+#'
+#' Declares, with [reticulate::py_require()], the Python packages `lmmnn`
+#' needs: the `lmmnn` library from GitHub (pinned to the commit this version
+#' of the R package was tested against; needs `git`) and TensorFlow (>= 2.16).
+#' On Intel macOS, where TensorFlow 2.16 (and so `numpy` < 2) is the latest
+#' available, Keras is kept below 3.16, which needs `numpy` 2 to save models.
+#' This is called when the package is loaded; nothing is installed until
+#' Python is first initialised, and the requirements are ignored if you have
+#' selected your own Python environment.
+#'
+#' @param python_version The Python version (or version constraint) for
+#'   reticulate's environment. Defaults to the `LMMNN_PYTHON_VERSION`
+#'   environment variable, or `">=3.10,<3.13"` if it is not set (TensorFlow
+#'   2.16, the only version on Intel macOS, supports Python up to 3.12).
+#' @param ... Further arguments to [reticulate::py_require()].
+#' @return The result of [reticulate::py_require()], invisibly.
+#' @export
+#' @examples
+#' \dontrun{
+#' py_require_lmmnn(python_version = "3.11")
+#' }
+py_require_lmmnn <- function(python_version = Sys.getenv("LMMNN_PYTHON_VERSION",
+                                                          .lmmnn_python_version),
+                             ...) {
+  if (!nzchar(python_version)) python_version <- .lmmnn_python_version
+  invisible(reticulate::py_require(
+    c(lmmnn_requirement(), .lmmnn_tensorflow, .lmmnn_keras_pin),
+    python_version = python_version,
+    ...
+  ))
+}
+
 .onLoad <- function(libname, pkgname) {
   # Declares requirements for reticulate's ephemeral (uv-managed) environment.
   # Nothing is installed here: provisioning happens only when Python is first
   # initialised, and only if the user has not selected their own environment.
-  reticulate::py_require(
-    c(lmmnn_requirement(), .lmmnn_tensorflow, .lmmnn_keras_pin),
-    python_version = .lmmnn_python_version
-  )
+  py_require_lmmnn()
   utils::assignInMyNamespace(".lmmnn_py", reticulate::import("lmmnn", delay_load = TRUE, convert = FALSE))
   utils::assignInMyNamespace(".keras_py", reticulate::import("keras", delay_load = TRUE, convert = FALSE))
   invisible()

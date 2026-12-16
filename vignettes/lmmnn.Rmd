@@ -192,8 +192,9 @@ points(locs, pch = 20, cex = 0.6)
 
 ## Binary outcomes (GLMM)
 
-`family = binomial()` with a single random intercept fits a logistic
-LMMNN; `predict()` returns $P(y = 1)$ (or the logit with `type = "link"`).
+`family = binomial()` fits a logistic LMMNN; `predict()` returns
+$P(y = 1)$ (or the logit with `type = "link"`). With one random intercept the
+loss integrates over it by Gauss-Hermite quadrature.
 
 
 ``` r
@@ -216,6 +217,36 @@ glmm <- lme4::glmer(y ~ x1 + x2 + x3 + (1 | cluster), dg[1:4000, ], family = bin
 lme4::VarCorr(glmm)
 #>  Groups  Name        Std.Dev.
 #>  cluster (Intercept) 1.0247
+```
+
+With crossed random intercepts the loss uses the Laplace approximation, as
+`lme4::glmer` does. After training, the variance components are re-estimated
+on the full training data with f(X) held fixed (`refit_variances = TRUE` in
+`lmmnn_control()`), because estimates from the minibatch loss alone are
+biased; those are kept in `fit$varcomp$sigma2_b_minibatch`.
+
+
+``` r
+set.seed(6)
+dg$region <- sample(30, n, TRUE)
+br <- rnorm(30, sd = sqrt(0.5))
+dg$y2 <- rbinom(n, 1, plogis(f_true(dg$x1, dg$x2, dg$x3) - 1 + bg[dg$cluster] +
+                               br[dg$region]))
+fit_gc <- lmmnn(y2 ~ x1 + x2 + x3 + (1 | cluster) + (1 | region), dg[1:4000, ],
+                family = binomial(), seed = 1, control = ctl)
+VarCorr(fit_gc)
+#>  Groups  Name        Variance Std.Dev.
+#>  cluster (Intercept) 1.23788  1.11260 
+#>  region  (Intercept) 0.49614  0.70437
+fit_gc$varcomp$sigma2_b_minibatch
+#>   cluster    region 
+#> 1.0453010 0.7048774
+glmm_c <- lme4::glmer(y2 ~ x1 + x2 + x3 + (1 | cluster) + (1 | region), dg[1:4000, ],
+                      family = binomial())
+lme4::VarCorr(glmm_c)
+#>  Groups  Name        Std.Dev.
+#>  cluster (Intercept) 1.03729 
+#>  region  (Intercept) 0.66389
 ```
 
 ## Saving models

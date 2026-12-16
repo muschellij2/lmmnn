@@ -6,7 +6,9 @@
 * `lmmnn()`: `lme4`-style formula interface for crossed random intercepts,
   random slopes on time (`(1 + t | s)`, `(1 + poly(t, d) | s)`, `||`),
   spatial Gaussian-process effects (`gp(lon, lat)`) and logistic GLMMs
-  (`family = binomial()`). `lmmnn_fit()`: matrix interface.
+  (`family = binomial()`) with one or several crossed random intercepts
+  (several use the Laplace approximation, as `lme4::glmer` does; see
+  `refit_variances` in `lmmnn_control()`). `lmmnn_fit()`: matrix interface.
 * Methods: `print`, `summary`, `VarCorr`, `ranef`, `predict` (with `re.form`,
   `type`, `allow.new.levels`), `fitted`, `residuals`, `plot`, `nobs`,
   `formula`, `family`.

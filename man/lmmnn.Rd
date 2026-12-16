@@ -59,7 +59,8 @@ The random-effect structure is given in \code{lme4} syntax; see
 random intercept and slopes on raw powers of \code{time} (\code{||} for
 uncorrelated random coefficients);
 \item \code{y ~ x1 + gp(lon, lat)}: spatial Gaussian-process random effect;
-\item \code{family = binomial()} with \code{(1 | cluster)}: logistic GLMM.
+\item \code{family = binomial()} with \code{(1 | cluster)} or crossed
+\code{(1 | g1) + (1 | g2)}: logistic GLMM.
 }
 
 The fixed-effect part is turned into a matrix with \code{\link[stats:model.matrix]{stats::model.matrix()}}

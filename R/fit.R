@@ -22,6 +22,12 @@
 #'   *last groups* in that order, not a random subsample.
 #' @param max_n_blup In spatial mode, the BLUP uses a random subsample of at
 #'   most this many training rows (it needs a dense n x n solve).
+#' @param refit_variances Logical; binomial models with several grouping
+#'   factors only. After training, re-estimate the variance components on the
+#'   full training data with f(X) held fixed, by maximising the Laplace
+#'   likelihood (as `lme4::glmer` does with f(X) as an offset), and predict the
+#'   random effects with them. Estimates from the minibatch loss alone are
+#'   biased; they are kept in `fit$varcomp$sigma2_b_minibatch`.
 #' @param verbose Keras verbosity (0, 1 or 2).
 #' @param standardize Logical; centre and scale numeric fixed-effect columns
 #'   (the scaling is stored and re-applied by `predict()`).
@@ -37,7 +43,7 @@ lmmnn_control <- function(hidden_units = c(100L, 50L, 25L, 12L), dropout = NULL,
                           activation = "relu", batch_size = 100L, epochs = 100L,
                           patience = 10L, learning_rate = 1e-3,
                           validation_split = 0.1, max_n_blup = 10000L,
-                          verbose = 0L, standardize = TRUE, center_y = TRUE) {
+                          refit_variances = TRUE, verbose = 0L, standardize = TRUE, center_y = TRUE) {
   stopifnot(
     is.numeric(hidden_units) || length(hidden_units) == 0,
     all(hidden_units >= 1),
@@ -56,6 +62,7 @@ lmmnn_control <- function(hidden_units = c(100L, 50L, 25L, 12L), dropout = NULL,
     learning_rate = as.numeric(learning_rate),
     validation_split = as.numeric(validation_split),
     max_n_blup = as.integer(max_n_blup),
+    refit_variances = isTRUE(refit_variances),
     verbose = as.integer(verbose),
     standardize = isTRUE(standardize),
     center_y = isTRUE(center_y)
@@ -80,7 +87,8 @@ lmmnn_control <- function(hidden_units = c(100L, 50L, 25L, 12L), dropout = NULL,
 #'   random intercept and slopes on raw powers of `time` (`||` for
 #'   uncorrelated random coefficients);
 #' * `y ~ x1 + gp(lon, lat)`: spatial Gaussian-process random effect;
-#' * `family = binomial()` with `(1 | cluster)`: logistic GLMM.
+#' * `family = binomial()` with `(1 | cluster)` or crossed
+#'   `(1 | g1) + (1 | g2)`: logistic GLMM.
 #'
 #' The fixed-effect part is turned into a matrix with [stats::model.matrix()]
 #' (factors get treatment contrasts) without the intercept column, since
@@ -261,7 +269,7 @@ lmmnn_fit <- function(x, y, groups = NULL, time = NULL, coords = NULL,
     if (is.null(groups)) stop("`groups` is required unless `coords` is given.", call. = FALSE)
     gdf <- as_group_frame(groups)
     if (nrow(gdf) != n) stop("`groups` has ", nrow(gdf), " rows, `x` has ", n, ".", call. = FALSE)
-    if (mode %in% c("slopes", "glmm") && ncol(gdf) != 1) {
+    if (mode == "slopes" && ncol(gdf) != 1) {
       stop("mode '", mode, "' supports a single grouping variable.", call. = FALSE)
     }
     orig <- if (is.data.frame(groups)) groups else as.data.frame(groups, stringsAsFactors = FALSE)
@@ -356,6 +364,7 @@ lmmnn_engine <- function(X, y, mode, groups, levels, time, coords, slope_degree,
     learning_rate = control$learning_rate,
     validation_split = control$validation_split,
     max_n_blup = control$max_n_blup,
+    refit_variances = !isFALSE(control$refit_variances),
     random_state = if (is.null(seed)) NULL else as.integer(seed),
     verbose = control$verbose
   )
@@ -381,7 +390,9 @@ lmmnn_engine <- function(X, y, mode, groups, levels, time, coords, slope_degree,
       u = as.numeric(pyr(reticulate::py_get_attr(est, "_spatial_u")))
     )
   }
-  varcomp <- list(sigma2_e = sigma2_e, sigma2_b = sb,
+  sb_mb <- unlist(pyr(est$sigma2_b_minibatch_))
+  if (mode == "slopes" && length(sb_mb)) names(sb_mb) <- re_names
+  varcomp <- list(sigma2_e = sigma2_e, sigma2_b = sb, sigma2_b_minibatch = sb_mb,
                   rho = if (length(rho)) rho else NULL, spatial = spatial)
 
   # --- random effects, keyed by original level labels

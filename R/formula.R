@@ -94,7 +94,9 @@ parse_bar_lhs <- function(lhs) {
 #'   (`"slopes"`). `|` estimates all correlations between the random
 #'   coefficients, `||` fixes them at zero.
 #' * `+ gp(lon, lat)`: spatial Gaussian-process random effect (`"spatial"`).
-#' * `family = binomial()` with a single `(1 | g)`: logistic GLMM (`"glmm"`).
+#' * `family = binomial()` with `(1 | g)` or crossed `(1 | g1) + (1 | g2)`:
+#'   logistic GLMM (`"glmm"`). One grouping factor uses Gauss-Hermite
+#'   quadrature; several use the Laplace approximation, as `lme4::glmer` does.
 #'
 #' @param formula A two-sided formula.
 #' @param family A [stats::family()] object (or function / name): `gaussian`
@@ -206,12 +208,6 @@ parse_lmmnn_formula <- function(formula, family = stats::gaussian()) {
          " appear in more than one random-effect term.", call. = FALSE)
   }
   if (family$family == "binomial") {
-    # The pinned Python commit fits a single random intercept in glmm mode.
-    # Crossed GLMM intercepts (Laplace approximation) are in development on
-    # branch feat/glmm-crossed-effects; lift this once the pin includes them.
-    if (length(groups) > 1) {
-      stop("family = binomial() supports a single random intercept `(1 | g)` only.", call. = FALSE)
-    }
     out$mode <- "glmm"
   } else {
     out$mode <- "intercepts"

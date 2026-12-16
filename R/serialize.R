@@ -42,16 +42,28 @@ get_fixed_model <- function(object) {
   model
 }
 
+# Feature matrix as sent to Keras. With no covariates, one all-zero column:
+# TensorFlow's oneDNN kernels (Linux/Windows x86) cannot build a dense layer
+# with zero inputs and abort the process; a zero column leaves f(X) = bias.
+# Missing values are replaced by 0 (oneDNN's ReLU does not propagate NaN);
+# the caller sets those rows to NA.
+keras_features <- function(X) {
+  if (!ncol(X)) X <- matrix(0, nrow(X), 1)
+  X[is.na(X)] <- 0
+  np <- reticulate::import("numpy", convert = FALSE)
+  np$asarray(unname(X), dtype = "float32")
+}
+
 # f(X) for an already-scaled feature matrix, on the link scale.
 predict_f_scaled <- function(object, X) {
   n <- nrow(X)
   if (!n) return(numeric())
   model <- get_fixed_model(object)
-  np <- reticulate::import("numpy", convert = FALSE)
   bs <- max(object$control$batch_size, 1024L)
-  out <- model$predict(np$asarray(unname(X), dtype = "float32"),
-                       batch_size = as.integer(bs), verbose = 0L)
-  as.numeric(pyr(out)) + object$y_center
+  out <- model$predict(keras_features(X), batch_size = as.integer(bs), verbose = 0L)
+  out <- as.numeric(pyr(out)) + object$y_center
+  out[rowSums(is.na(X)) > 0] <- NA
+  out
 }
 
 #' Save and load fitted lmmnn models

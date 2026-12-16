@@ -360,7 +360,7 @@ lmmnn_engine <- function(X, y, mode, groups, levels, time, coords, slope_degree,
     verbose = control$verbose
   )
   np <- reticulate::import("numpy", convert = FALSE)
-  args <- list(np$asarray(unname(X), dtype = "float32"), np$asarray(y - y_center))
+  args <- list(keras_features(X), np$asarray(y - y_center))
   if (!is.null(groups)) args$groups <- reticulate::r_to_py(groups)
   if (!is.null(time)) args$time <- np$asarray(as.numeric(time))
   if (!is.null(coords)) args$coords <- np$asarray(unname(coords))

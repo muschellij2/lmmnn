@@ -33,10 +33,14 @@ jobs:
       LMMNN_TEST_PYTHON: ${{ matrix.config.python && 'true' || 'false' }}
       # the Python tests use skip_on_cran(); run them in the jobs that have Python
       NOT_CRAN: ${{ matrix.config.python && 'true' || 'false' }}
-      # without Python: make sure reticulate cannot find or provision one
-      RETICULATE_PYTHON: ${{ !matrix.config.python && '/nonexistent/python' || '' }}
     steps:
       - uses: actions/checkout@v4
+      # without Python: make sure reticulate cannot find or provision one.
+      # (Set only in this job: an empty RETICULATE_PYTHON is an error.)
+      - name: Disable Python
+        if: ${{ !matrix.config.python }}
+        shell: bash
+        run: echo "RETICULATE_PYTHON=/nonexistent/python" >> "$GITHUB_ENV"
       - uses: r-lib/actions/setup-pandoc@v2
       - uses: r-lib/actions/setup-r@v2
         with:

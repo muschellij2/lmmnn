@@ -34,3 +34,19 @@ test_that("matrix interface: crossed logistic GLMM", {
   expect_true(all(p > 0 & p < 1))
   expect_error(lmmnn_fit(x, y, groups = g, time = x[, 1]), "single grouping variable")
 })
+
+test_that("matrix interface: predictions match columns by name, not position", {
+  skip_if_no_lmmnn()
+  set.seed(10)
+  n <- 1000
+  x <- cbind(age = runif(n, 20, 80), dose = runif(n, 0, 0.1))
+  g <- sample(10, n, TRUE)
+  y <- 0.05 * x[, "age"] - 30 * x[, "dose"] + rnorm(10)[g] + rnorm(n, sd = 0.3)
+  fit <- lmmnn_fit(x, y, groups = g, seed = 1,
+                   control = lmmnn_control(hidden_units = 8L, epochs = 10L, patience = NULL))
+  p <- predict(fit, x[1:20, ], groups = g[1:20])
+  expect_equal(predict(fit, x[1:20, c("dose", "age")], groups = g[1:20]), p)
+  expect_equal(predict(fit, as.data.frame(x[1:20, c("dose", "age")]), groups = g[1:20]), p)
+  expect_error(predict(fit, cbind(age = x[1:5, 1], weight = 1), groups = g[1:5]), "lacks column\\(s\\) dose")
+  expect_equal(predict(fit, unname(x[1:20, ]), groups = g[1:20]), p)   # unnamed: by position
+})

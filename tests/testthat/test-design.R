@@ -63,3 +63,43 @@ test_that("a grouping factor with a single level is an error (as in lme4)", {
   expect_error(lmmnn(y ~ x + (1 | one), d), "one must have more than one level")
   expect_error(lmmnn_fit(matrix(d$x), d$y, groups = d$one), "more than one level")
 })
+
+test_that("matrix newdata columns are matched to the training columns by name", {
+  X <- cbind(b = c(1, 2), a = c(10, 20))
+  out <- match_feature_columns(X, c("a", "b"), named = TRUE)
+  expect_equal(colnames(out), c("a", "b"))
+  expect_equal(out[, "a"], c(10, 20))
+  # unnamed newdata (given default names) is used by position
+  U <- as_feature_matrix(matrix(1:4, 2))
+  expect_identical(match_feature_columns(U, c("a", "b"), named = FALSE), U)
+  # training without names: any names are used by position
+  expect_identical(match_feature_columns(X, c("x1", "x2"), named = TRUE), X)
+  expect_error(match_feature_columns(cbind(a = 1, c = 2), c("a", "b"), named = TRUE),
+               "lacks column\\(s\\) b")
+  expect_error(match_feature_columns(X, c("a", "b", "c"), named = TRUE), "gives 2 fixed-effect columns")
+})
+
+test_that("slope_degree must be a whole number >= 1 in lmmnn_fit()", {
+  x <- matrix(rnorm(20)); y <- rnorm(20); g <- rep(1:4, 5); t <- rep(1:5, 4)
+  for (sd in list(0, -1, 1.5, NA, c(1, 2), "a")) {
+    expect_error(lmmnn_fit(x, y, groups = g, time = t, slope_degree = sd), "whole number >= 1")
+  }
+})
+
+test_that("gaussian models need fewer levels than observations (as in lme4)", {
+  d <- data.frame(y = rnorm(20), x = rnorm(20), id = 1:20, g = rep(1:2, 10))
+  expect_error(lmmnn(y ~ x + (1 | id), d), "id must have fewer levels than observations")
+  expect_error(lmmnn(y ~ x + (1 | g) + (1 | id), d), "id must have fewer levels")
+  expect_error(lmmnn_fit(matrix(d$x), d$y, groups = d$id), "fewer levels than observations")
+})
+
+test_that("exactly-zero random effects of a single-factor glmm trigger a warning", {
+  vc <- list(sigma2_b = c(g = 0.5))
+  re <- list(g = data.frame(`(Intercept)` = c(0, 0.3, 0), check.names = FALSE))
+  expect_warning(out <- check_zero_ranef(re, vc, "glmm"), "2 of 3 predicted random effects are exactly 0")
+  expect_true(out)
+  re$g[[1]] <- c(-0.1, 0.3, 0.2)
+  expect_silent(check_zero_ranef(re, vc, "glmm"))
+  expect_silent(check_zero_ranef(list(g = data.frame(b = 0)), vc, "intercepts"))
+  expect_silent(check_zero_ranef(list(a = re$g, b = re$g), list(sigma2_b = c(a = 1, b = 1)), "glmm"))
+})

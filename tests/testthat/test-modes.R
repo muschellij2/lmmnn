@@ -144,3 +144,19 @@ test_that("single-group glmm is described as quadrature; gaussian deviance resid
   expect_output(print(fb), "Gauss-Hermite quadrature")
   expect_null(summary(fb)$sigma2_b_minibatch)
 })
+
+test_that("single-factor glmm with large clusters: zero random effects are flagged", {
+  skip_if_no_lmmnn()
+  set.seed(3)
+  d <- data.frame(x1 = runif(12000, -1, 1), g = factor(rep(1:4, each = 3000)))
+  d$y <- rbinom(12000, 1, plogis(d$x1 + c(-1.2, -0.4, 0.5, 1.3)[d$g]))
+  warned <- NULL
+  fit <- withCallingHandlers(
+    lmmnn(y ~ x1 + (1 | g), d, family = binomial(), seed = 1,
+          control = lmmnn_control(hidden_units = integer(0), epochs = 10L, patience = NULL)),
+    warning = function(w) { warned <<- conditionMessage(w); invokeRestart("muffleWarning") })
+  zero <- ranef(fit)$g[[1]] == 0
+  # pylmmnn's 5-point quadrature underflows here; once it is fixed, the effects
+  # are non-zero and no warning is given
+  if (any(zero)) expect_match(warned, "exactly 0") else expect_null(warned)
+})

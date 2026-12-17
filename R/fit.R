@@ -26,8 +26,9 @@
 #'   factors only. After training, re-estimate the variance components on the
 #'   full training data with f(X) held fixed, by maximising the Laplace
 #'   likelihood (as `lme4::glmer` does with f(X) as an offset), and predict the
-#'   random effects with them. Estimates from the minibatch loss alone are
-#'   biased; they are kept in `fit$varcomp$sigma2_b_minibatch`.
+#'   random effects with them. The estimates from the minibatch loss alone,
+#'   which can differ noticeably from the full-data estimates, are kept in
+#'   `fit$varcomp$sigma2_b_minibatch`.
 #' @param verbose Keras verbosity (0, 1 or 2).
 #' @param standardize Logical; centre and scale numeric fixed-effect columns
 #'   (the scaling is stored and re-applied by `predict()`).
@@ -76,8 +77,9 @@ lmmnn_control <- function(hidden_units = c(100L, 50L, 25L, 12L), dropout = NULL,
 #' are random effects and \eqn{\varepsilon \sim N(0, \sigma^2_e I)}. The
 #' weights of \eqn{f} and the variance components are trained jointly by
 #' minimising the mixed-model negative log-likelihood on minibatches, and the
-#' random effects are then predicted by their BLUP (Simchoni and Rosset,
-#' 2023). The computation is done by the Python `lmmnn` library through
+#' random effects are then predicted (Simchoni and Rosset, 2023): by their BLUP
+#' in Gaussian models; in binomial models by their posterior means (one
+#' grouping factor) or conditional modes (several). The computation is done by the Python `lmmnn` library through
 #' reticulate.
 #'
 #' The random-effect structure is given in `lme4` syntax; see
@@ -288,9 +290,14 @@ lmmnn_fit <- function(x, y, groups = NULL, time = NULL, coords = NULL,
     }
     if (is.null(colnames(coords))) colnames(coords) <- paste0("coord", seq_len(ncol(coords)))
   }
-  slope_degree <- as.integer(slope_degree)
   cors <- character()
   if (mode == "slopes") {
+    if (length(slope_degree) != 1 || !is.numeric(slope_degree) || is.na(slope_degree) ||
+        slope_degree < 1 || slope_degree != round(slope_degree)) {
+      stop("`slope_degree` must be a whole number >= 1. For random intercepts only, ",
+           "leave out `time`.", call. = FALSE)
+    }
+    slope_degree <- as.integer(slope_degree)
     cors <- if (isTRUE(estimate_cors)) {
       apply(utils::combn(0:slope_degree, 2), 2, paste0, collapse = "")
     } else if (isFALSE(estimate_cors)) character() else as.character(estimate_cors)
@@ -347,6 +354,12 @@ lmmnn_engine <- function(X, y, mode, groups, levels, time, coords, slope_degree,
     stop("Grouping factor(s) ", paste(one, collapse = ", "),
          " must have more than one level (as in lme4).", call. = FALSE)
   }
+  many <- names(levels)[lengths(levels) >= nrow(X)]
+  if (family$family == "gaussian" && length(many)) {
+    stop("Grouping factor(s) ", paste(many, collapse = ", "), " must have fewer levels than ",
+         "observations (as in lme4): otherwise the random-effect and residual variances ",
+         "are not identifiable.", call. = FALSE)
+  }
   check_python()
   n <- nrow(X)
   y_raw <- y
@@ -402,6 +415,7 @@ lmmnn_engine <- function(X, y, mode, groups, levels, time, coords, slope_degree,
 
   # --- random effects, keyed by original level labels
   ranef <- extract_ranef(est, mode, groups, levels, re_names, spatial)
+  check_zero_ranef(ranef, varcomp, mode)
 
   hist <- pyr(est$history_$history)
   hist <- lapply(hist, function(h) as.numeric(unlist(h)))
@@ -478,6 +492,23 @@ extract_ranef <- function(est, mode, groups, levels, re_names, spatial) {
   })
   names(out) <- gnames
   structure(out, class = "ranef.lmmnn")
+}
+
+# pylmmnn (at the pinned commit) predicts the random effects of a single-factor
+# binomial GLMM with fixed 5-point Gauss-Hermite quadrature, which underflows
+# for large clusters and then returns exactly 0. A real estimate is (almost
+# surely) never exactly 0, so warn when that happens.
+check_zero_ranef <- function(ranef, varcomp, mode) {
+  if (mode != "glmm" || length(ranef) != 1) return(invisible(FALSE))
+  b <- ranef[[1]][[1]]
+  zero <- sum(b == 0, na.rm = TRUE)
+  if (zero && any(varcomp$sigma2_b > 1e-8)) {
+    warning(zero, " of ", length(b), " predicted random effects are exactly 0. The Python ",
+            "lmmnn library's single-factor binomial GLMM underflows for large clusters; ",
+            "predictions for these groups ignore their random effect.", call. = FALSE)
+    return(invisible(TRUE))
+  }
+  invisible(FALSE)
 }
 
 sq_dist <- function(A, B) {

@@ -22,8 +22,11 @@ $f(X)$ trained *jointly* with the variance components of a mixed model,
 $$y = f(X) + Zb + \varepsilon,\qquad b \sim N(0, D),\ \varepsilon \sim N(0, \sigma^2_e I),$$
 
 by minimising the mixed-model negative log-likelihood on minibatches. After
-training, the random effects are predicted by their BLUP
-$\hat b = D Z^\top V^{-1}(y - \hat f(X))$. The computation runs in the Python
+training, the random effects of this Gaussian model are predicted by their
+BLUP $\hat b = D Z^\top V^{-1}(y - \hat f(X))$ with $V = Z D Z^\top + \sigma^2_e I$.
+For binary outcomes (below) the model is logistic and the BLUP formula does
+not apply: the random effects are predicted by their posterior means (one
+grouping factor) or conditional modes (several). The computation runs in the Python
 `lmmnn` library via reticulate; the random-effect structure is written in
 `lme4` syntax.
 
@@ -33,6 +36,12 @@ lmmnn_available(initialize = TRUE)
 f_true <- function(x1, x2, x3) cos(2 * x1) + x2^2 + x1 * x3
 ctl <- lmmnn_control(hidden_units = c(32, 16), epochs = 60)
 ```
+
+Every example below fits one simulated dataset, to show how the package is
+used. The estimates, mean squared errors and correlations they print describe
+that dataset only: they are not evidence of general accuracy, unbiasedness or
+superiority over other methods. `tools/sim-glmm.R` in the source repository
+runs a replicated simulation for the binary models.
 
 ## Random intercepts
 
@@ -49,7 +58,8 @@ fit <- lmmnn(y ~ x1 + x2 + x3 + (1 | school), train, seed = 1, control = ctl)
 fit
 ```
 
-The BLUPs are keyed by the original levels, like `lme4::ranef()`:
+The predicted random effects (here BLUPs) are keyed by the original levels,
+like `lme4::ranef()`:
 
 ```{r ranef}
 head(ranef(fit)$school)
@@ -76,8 +86,11 @@ lme4::VarCorr(lmm)
 c(lmmnn = mse(predict(fit, test)), lmer = mse(predict(lmm, test, allow.new.levels = TRUE)))
 ```
 
-With `hidden_units = integer(0)` the network is linear and LMMNN is an
-ordinary (ML) linear mixed model, so it should agree with `lmer`:
+With `hidden_units = integer(0)` the network is linear and LMMNN fits the
+same model as a maximum-likelihood linear mixed model, so its estimates should
+be close to `lmer`'s, though not identical: the variance components are
+estimated from minibatches, and by default the last 10% of groups are held
+out of training for early stopping (`validation_split`).
 
 ```{r lme4-linear}
 d$y_lin <- 1 + d$x1 - 0.5 * d$x2 + b[as.character(d$school)] + rnorm(n)
@@ -164,8 +177,10 @@ lme4::VarCorr(glmm)
 With crossed random intercepts the loss uses the Laplace approximation, as
 `lme4::glmer` does. After training, the variance components are re-estimated
 on the full training data with f(X) held fixed (`refit_variances = TRUE` in
-`lmmnn_control()`), because estimates from the minibatch loss alone are
-biased; those are kept in `fit$varcomp$sigma2_b_minibatch`.
+`lmmnn_control()`), maximising the same Laplace likelihood as `glmer` with
+f(X) as an offset. The estimates from the minibatch loss alone are kept in
+`fit$varcomp$sigma2_b_minibatch`; they can differ noticeably from the
+full-data estimates, as in this example.
 
 ```{r glmm-crossed}
 set.seed(6)

@@ -8,7 +8,8 @@ nlme::ranef
 nlme::VarCorr
 
 # Contribution Z b_hat of the random effects, computed in R from the stored
-# BLUPs (identical to the Python estimator's predict_random_effects()).
+# predicted random effects (identical to the Python estimator's
+# predict_random_effects()).
 re_contribution <- function(object, groups = NULL, time = NULL, coords = NULL,
                             allow.new.levels = TRUE, which = NULL) {
   mode <- object$mode
@@ -47,6 +48,22 @@ re_contribution <- function(object, groups = NULL, time = NULL, coords = NULL,
   }
   if (mode == "slopes") out[is.na(time)] <- NA
   out
+}
+
+# Put new feature columns in training order: by name when newdata has column
+# names, by position otherwise (or when training used the default x1, x2, ...
+# names and newdata's names are different ones).
+match_feature_columns <- function(X, train_names, named) {
+  p <- length(train_names)
+  if (ncol(X) != p) {
+    stop("newdata gives ", ncol(X), " fixed-effect columns, the model has ", p, ".", call. = FALSE)
+  }
+  if (!named || !p || identical(colnames(X), train_names)) return(X)
+  miss <- setdiff(train_names, colnames(X))
+  if (!length(miss)) return(X[, train_names, drop = FALSE])
+  if (identical(train_names, paste0("x", seq_len(p)))) return(X)
+  stop("newdata lacks column(s) ", paste(miss, collapse = ", "),
+       " used in fitting.", call. = FALSE)
 }
 
 # Which grouping factors a re.form selects (NULL = all, character() = none).
@@ -90,18 +107,14 @@ new_data_parts <- function(object, newdata, groups = NULL, time = NULL, coords =
       if (!is.null(pf$coords)) coords <- as.matrix(newdata[pf$coords])
     }
   } else {
+    named <- !is.null(colnames(newdata))
     X <- as_feature_matrix(newdata)
+    X <- match_feature_columns(X, object$x_colnames, named)
     n <- nrow(X)
     if (need_re && object$mode != "spatial") {
       if (is.null(groups)) stop("Supply `groups` for the new rows.", call. = FALSE)
       groups <- as_group_frame(groups)
       names(groups) <- names(object$ranef)
-    }
-  }
-  if (!identical(colnames(X), object$x_colnames) && length(object$x_colnames)) {
-    if (ncol(X) != length(object$x_colnames)) {
-      stop("newdata gives ", ncol(X), " fixed-effect columns, the model has ",
-           length(object$x_colnames), ".", call. = FALSE)
     }
   }
   if (need_re) {
@@ -167,9 +180,11 @@ predict.lmmnn <- function(object, newdata = NULL, type = c("response", "link"),
   if (type == "response") object$family$linkinv(eta) else eta
 }
 
-#' Random effects (BLUPs) of an lmmnn model
+#' Predicted random effects of an lmmnn model
 #'
-#' Predicted random effects, one data frame per grouping factor with the
+#' Predicted random effects: BLUPs for Gaussian models; for binomial models,
+#' posterior means (one grouping factor) or conditional modes (several).
+#' One data frame per grouping factor with the
 #' original level labels as row names (like `lme4::ranef()`): column
 #' `(Intercept)` for random intercepts, plus one column per power of time
 #' for random slopes. For spatial models, a single data frame `gp` with the

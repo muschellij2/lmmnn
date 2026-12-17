@@ -14,7 +14,18 @@
   deviance), `plot`, `nobs`, `formula`, `family`. For GLMMs, `print()` and
   `summary()` say how the model was estimated, and `summary()` shows the
   variances from training alone when they were re-estimated.
-* A grouping factor with a single level is an error, as in `lme4`.
+* A grouping factor with a single level is an error, as in `lme4`; so is a
+  gaussian model with as many levels as observations (the random-effect and
+  residual variances are then not identifiable).
+* `predict()` for `lmmnn_fit()` models matches named feature columns to the
+  training columns by name (unnamed matrices are used by position), and
+  errors on missing columns.
+* `lmmnn_fit()` checks that `slope_degree` is a whole number >= 1.
+* Known issue: for binomial models with a single grouping factor, the Python
+  library predicts the random effects with 5-point Gauss-Hermite quadrature,
+  which is inaccurate for clusters of more than a few dozen observations and
+  underflows to exactly 0 for very large clusters. `lmmnn()` warns when a
+  predicted random effect is exactly 0.
 * Fitted models keep all estimates in R and the network weights as bytes, so
   they survive `saveRDS()`/`readRDS()`; `save_lmmnn()`/`load_lmmnn()`.
 * Python requirements are declared with `reticulate::py_require()` via

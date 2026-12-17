@@ -300,7 +300,8 @@ print.VarCorr.lmmnn <- function(x, digits = max(3, getOption("digits") - 2), ...
         if (fz[i, j]) "." else formatC(x$corr[i, j], digits = 2, format = "f")
       }, "")
     })
-    names(cols) <- c("Corr", rep("", max(0, k - 2)))
+    # distinct blank names: as.data.frame() would deparse empty ones
+    names(cols) <- c("Corr", strrep(" ", seq_len(max(0, k - 2))))
     out <- cbind(out, as.data.frame(cols, check.names = FALSE, stringsAsFactors = FALSE))
   }
   print(out, right = FALSE, row.names = FALSE)

@@ -104,3 +104,18 @@ test_that("glmm estimation note describes the Laplace fit and the refit", {
   expect_equal(estimation_note(obj), "Laplace approximation; random effects are conditional modes")
   expect_null(estimation_note(list(mode = "intercepts")))
 })
+
+test_that("VarCorr print lays out three or more correlations", {
+  tab <- data.frame(grp = c("s", "s", "s", "s", "s", "s", "Residual"),
+                    var1 = c("(Intercept)", "t", "I(t^2)", "(Intercept)", "(Intercept)", "t", NA),
+                    var2 = c(NA, NA, NA, "t", "I(t^2)", "I(t^2)", NA),
+                    vcov = c(1, 0.5, 0.3, 0.1, 0.1, -0.1, 0.25),
+                    sdcor = c(1, sqrt(0.5), sqrt(0.3), 0.08, 0.10, -0.17, 0.5))
+  corr <- matrix(c(1, 0.08, 0.10, 0.08, 1, -0.17, 0.10, -0.17, 1), 3)
+  attr(corr, "fixed_zero") <- matrix(FALSE, 3, 3)
+  x <- structure(list(table = tab, corr = corr, mode = "slopes"), class = "VarCorr.lmmnn")
+  out <- capture.output(print(x))
+  expect_match(out[1], "Corr\\s*$")
+  expect_false(any(grepl("c\\(", out)))
+  expect_match(out[4], "0.10\\s+-0.17")
+})

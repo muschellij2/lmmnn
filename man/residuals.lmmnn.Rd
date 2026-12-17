@@ -4,14 +4,17 @@
 \alias{residuals.lmmnn}
 \title{Residuals of an lmmnn model}
 \usage{
-\method{residuals}{lmmnn}(object, type = c("response", "pearson"), ...)
+\method{residuals}{lmmnn}(object, type = c("response", "pearson", "deviance"), ...)
 }
 \arguments{
 \item{object}{A fitted \code{"lmmnn"} object.}
 
 \item{type}{\code{"response"} (observed minus fitted, the latter including the
-random effects) or \code{"pearson"} (divided by the residual standard
-deviation, or by \eqn{\sqrt{p(1-p)}} for binomial models).}
+random effects), \code{"pearson"} (divided by the residual standard
+deviation, or by \eqn{\sqrt{p(1-p)}} for binomial models) or
+\code{"deviance"} (signed square roots of the observations' contributions to
+the deviance; the default for \code{lme4::glmer} fits, and equal to the
+response residuals for gaussian models).}
 
 \item{...}{Unused.}
 }

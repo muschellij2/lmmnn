@@ -14,6 +14,7 @@ lmmnn_control(
   learning_rate = 0.001,
   validation_split = 0.1,
   max_n_blup = 10000L,
+  refit_variances = TRUE,
   verbose = 0L,
   standardize = TRUE,
   center_y = TRUE
@@ -43,6 +44,13 @@ that minibatches hold whole clusters; the validation set is therefore the
 
 \item{max_n_blup}{In spatial mode, the BLUP uses a random subsample of at
 most this many training rows (it needs a dense n x n solve).}
+
+\item{refit_variances}{Logical; binomial models only. After training, re-estimate the variance components on the
+full training data with f(X) held fixed, by maximising the Laplace
+likelihood (as \code{lme4::glmer} does with f(X) as an offset), and predict the
+random effects with them. The estimates from the minibatch loss alone,
+which can differ noticeably from the full-data estimates, are kept in
+\code{fit$varcomp$sigma2_b_minibatch}.}
 
 \item{verbose}{Keras verbosity (0, 1 or 2).}
 

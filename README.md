@@ -8,7 +8,8 @@ R interface to **LMMNN** (Simchoni & Rosset, 2023, *JMLR* 24(156),
 ["Integrating Random Effects in Deep Neural Networks"](https://jmlr.org/papers/v24/22-0501.html)):
 a dense neural network f(X) trained jointly with the variance components of a
 mixed model by minimising the mixed-model negative log-likelihood, with the
-random effects then predicted by BLUP. It wraps the Python
+random effects then predicted (by BLUP for Gaussian models; by conditional modes
+for binary ones). It wraps the Python
 [`lmmnn`](https://github.com/muschellij2/pylmmnn) library
 via [reticulate](https://rstudio.github.io/reticulate/), with an `lme4`-style
 formula interface.

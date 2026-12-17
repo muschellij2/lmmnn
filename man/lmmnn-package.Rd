@@ -8,7 +8,8 @@
 R interface to the Python \code{lmmnn} library (Simchoni and Rosset, 2023),
 which fits a dense neural network f(X) jointly with the variance
 components of a mixed model by minimising the mixed-model negative
-log-likelihood, then predicts the random effects by BLUP.
+log-likelihood, then predicts the random effects (by BLUP for Gaussian
+models; by conditional modes for binomial ones).
 }
 \details{
 Main entry points: \code{\link[=lmmnn]{lmmnn()}} (formula interface), \code{\link[=lmmnn_fit]{lmmnn_fit()}} (matrix

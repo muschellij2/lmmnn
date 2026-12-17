@@ -46,8 +46,9 @@ version), where \eqn{f} is a dense neural network, \eqn{b \sim N(0, D)}
 are random effects and \eqn{\varepsilon \sim N(0, \sigma^2_e I)}. The
 weights of \eqn{f} and the variance components are trained jointly by
 minimising the mixed-model negative log-likelihood on minibatches, and the
-random effects are then predicted by their BLUP (Simchoni and Rosset,
-2023). The computation is done by the Python \code{lmmnn} library through
+random effects are then predicted (Simchoni and Rosset, 2023): by their BLUP
+in Gaussian models; in binomial models by their conditional modes
+(as \code{lme4::ranef()} gives for \code{glmer}). The computation is done by the Python \code{lmmnn} library through
 reticulate.
 }
 \details{
@@ -59,7 +60,8 @@ The random-effect structure is given in \code{lme4} syntax; see
 random intercept and slopes on raw powers of \code{time} (\code{||} for
 uncorrelated random coefficients);
 \item \code{y ~ x1 + gp(lon, lat)}: spatial Gaussian-process random effect;
-\item \code{family = binomial()} with \code{(1 | cluster)}: logistic GLMM.
+\item \code{family = binomial()} with \code{(1 | cluster)} or crossed
+\code{(1 | g1) + (1 | g2)}: logistic GLMM.
 }
 
 The fixed-effect part is turned into a matrix with \code{\link[stats:model.matrix]{stats::model.matrix()}}

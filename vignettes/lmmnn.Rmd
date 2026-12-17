@@ -152,9 +152,9 @@ dl$y <- f_true(dl$x1, dl$x2, dl$x3) + B[dl$subject, 1] + B[dl$subject, 2] * dl$t
 fit_s <- lmmnn(y ~ x1 + x2 + x3 + (1 + t | subject), dl, seed = 1, control = ctl)
 VarCorr(fit_s)
 #>  Groups   Name        Variance Std.Dev. Corr
-#>  subject  (Intercept) 0.86895  0.93218      
-#>           t           0.44783  0.66920  0.26
-#>  Residual             0.26115  0.51102
+#>  subject  (Intercept) 0.86437  0.92971      
+#>           t           0.44255  0.66525  0.27
+#>  Residual             0.26043  0.51032
 lme4::VarCorr(lme4::lmer(y ~ x1 + x2 + x3 + (1 + t | subject), dl))
 #>  Groups   Name        Std.Dev. Corr 
 #>  subject  (Intercept) 0.92778       
@@ -292,7 +292,7 @@ build.
 ``` r
 fit$python
 #> $ref
-#> [1] "0a2c68479fddd80655499732fe5f80fe81ad66d2"
+#> [1] "3947c27069216c82c23f83f05eb39981b36b9352"
 #> 
 #> $lmmnn
 #> [1] "0.1.0"

@@ -8,7 +8,8 @@ standard errors in parentheses. `glmer_true_f` is glmer with the true f(X) as
 an offset: the full-data Laplace estimate that `refit_variances` targets, used
 as a reference (it is itself an estimate). `lmmnn_minibatch` is the same lmmnn
 fit's variances before the refit. `glmer` reported no convergence problems or
-singular fits.
+singular fits. (The R package now pins pylmmnn `3947c27`, which differs from
+`0a2c684` only in random-slope models, so these results still apply.)
 
 ```
  scenario       group true method          reps est           est_minus_true

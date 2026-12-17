@@ -4,7 +4,7 @@
 #' which fits a dense neural network f(X) jointly with the variance
 #' components of a mixed model by minimising the mixed-model negative
 #' log-likelihood, then predicts the random effects (by BLUP for Gaussian
-#' models; by posterior means or conditional modes for binomial ones).
+#' models; by conditional modes for binomial ones).
 #'
 #' Main entry points: [lmmnn()] (formula interface), [lmmnn_fit()] (matrix
 #' interface), [lmmnn_control()]; methods [VarCorr()][VarCorr.lmmnn],

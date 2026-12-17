@@ -25,8 +25,8 @@ by minimising the mixed-model negative log-likelihood on minibatches. After
 training, the random effects of this Gaussian model are predicted by their
 BLUP $\hat b = D Z^\top V^{-1}(y - \hat f(X))$ with $V = Z D Z^\top + \sigma^2_e I$.
 For binary outcomes (below) the model is logistic and the BLUP formula does
-not apply: the random effects are predicted by their posterior means (one
-grouping factor) or conditional modes (several). The computation runs in the Python
+not apply: the random effects are predicted by their conditional modes, as
+`lme4::ranef()` does for `glmer`. The computation runs in the Python
 `lmmnn` library via reticulate; the random-effect structure is written in
 `lme4` syntax.
 
@@ -156,8 +156,13 @@ points(locs, pch = 20, cex = 0.6)
 ## Binary outcomes (GLMM)
 
 `family = binomial()` fits a logistic LMMNN; `predict()` returns
-$P(y = 1)$ (or the logit with `type = "link"`). With one random intercept the
-loss integrates over it by Gauss-Hermite quadrature.
+$P(y = 1)$ (or the logit with `type = "link"`). The loss uses the Laplace
+approximation, as `lme4::glmer` does. After training, the variance components
+are re-estimated on the full training data with f(X) held fixed
+(`refit_variances = TRUE` in `lmmnn_control()`), maximising the same Laplace
+likelihood as `glmer` with f(X) as an offset. The estimates from the minibatch
+loss alone are kept in `fit$varcomp$sigma2_b_minibatch`; they can differ
+noticeably from the full-data estimates.
 
 ```{r glmm}
 set.seed(5)
@@ -169,19 +174,14 @@ dg$y <- rbinom(n, 1, plogis(f_true(dg$x1, dg$x2, dg$x3) - 1 + bg[dg$cluster]))
 fit_g <- lmmnn(y ~ x1 + x2 + x3 + (1 | cluster), dg[1:4000, ], family = binomial(),
                seed = 1, control = ctl)
 VarCorr(fit_g)
+fit_g$varcomp$sigma2_b_minibatch
 p <- predict(fit_g, dg[4001:n, ])
 summary(p)
 glmm <- lme4::glmer(y ~ x1 + x2 + x3 + (1 | cluster), dg[1:4000, ], family = binomial())
 lme4::VarCorr(glmm)
 ```
 
-With crossed random intercepts the loss uses the Laplace approximation, as
-`lme4::glmer` does. After training, the variance components are re-estimated
-on the full training data with f(X) held fixed (`refit_variances = TRUE` in
-`lmmnn_control()`), maximising the same Laplace likelihood as `glmer` with
-f(X) as an offset. The estimates from the minibatch loss alone are kept in
-`fit$varcomp$sigma2_b_minibatch`; they can differ noticeably from the
-full-data estimates, as in this example.
+Crossed random intercepts work the same way.
 
 ```{r glmm-crossed}
 set.seed(6)

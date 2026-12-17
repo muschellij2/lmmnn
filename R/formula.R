@@ -95,8 +95,8 @@ parse_bar_lhs <- function(lhs) {
 #'   coefficients, `||` fixes them at zero.
 #' * `+ gp(lon, lat)`: spatial Gaussian-process random effect (`"spatial"`).
 #' * `family = binomial()` with `(1 | g)` or crossed `(1 | g1) + (1 | g2)`:
-#'   logistic GLMM (`"glmm"`). One grouping factor uses Gauss-Hermite
-#'   quadrature; several use the Laplace approximation, as `lme4::glmer` does.
+#'   logistic GLMM (`"glmm"`), fitted with the Laplace approximation, as
+#'   `lme4::glmer` does.
 #'
 #' @param formula A two-sided formula.
 #' @param family A [stats::family()] object (or function / name): `gaussian`

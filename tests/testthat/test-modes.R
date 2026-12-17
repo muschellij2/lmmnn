@@ -130,7 +130,7 @@ test_that("crossed glmm: refit, reporting, residuals and saveRDS", {
   expect_equal(ranef(fit2), ranef(fit))
 })
 
-test_that("single-group glmm is described as quadrature; gaussian deviance residuals are response residuals", {
+test_that("single-group glmm is described as Laplace with a refit; gaussian deviance residuals are response residuals", {
   skip_if_no_lmmnn()
   s <- sim_intercepts(n = 1500, q = 30)
   fit <- lmmnn(y ~ x1 + x2 + x3 + (1 | school), s$data, seed = 1,
@@ -141,22 +141,27 @@ test_that("single-group glmm is described as quadrature; gaussian deviance resid
   d$yb <- as.numeric(d$y > median(d$y))
   fb <- lmmnn(yb ~ x1 + x2 + x3 + (1 | school), d, family = binomial(), seed = 1,
               control = lmmnn_control(hidden_units = 8L, epochs = 10L, patience = NULL))
-  expect_output(print(fb), "Gauss-Hermite quadrature")
-  expect_null(summary(fb)$sigma2_b_minibatch)
+  expect_output(print(fb), "Laplace approximation; random effects are conditional modes; variance re-estimated")
+  expect_named(fb$varcomp$sigma2_b_minibatch, "school")
+  fb0 <- lmmnn(yb ~ x1 + x2 + x3 + (1 | school), d, family = binomial(), seed = 1,
+               control = lmmnn_control(hidden_units = 8L, epochs = 10L, patience = NULL,
+                                       refit_variances = FALSE))
+  expect_equal(fb0$varcomp$sigma2_b, fb0$varcomp$sigma2_b_minibatch)
+  expect_equal(fb$varcomp$sigma2_b_minibatch, fb0$varcomp$sigma2_b, tolerance = 1e-6)
+  expect_null(summary(fb0)$sigma2_b_minibatch)
 })
 
-test_that("single-factor glmm with large clusters: zero random effects are flagged", {
+test_that("single-factor glmm with large clusters recovers the random effects", {
   skip_if_no_lmmnn()
+  # pylmmnn before 0a2c684 returned exactly 0 for every effect here
   set.seed(3)
+  b <- c(-1.2, -0.4, 0.5, 1.3)
   d <- data.frame(x1 = runif(12000, -1, 1), g = factor(rep(1:4, each = 3000)))
-  d$y <- rbinom(12000, 1, plogis(d$x1 + c(-1.2, -0.4, 0.5, 1.3)[d$g]))
-  warned <- NULL
-  fit <- withCallingHandlers(
-    lmmnn(y ~ x1 + (1 | g), d, family = binomial(), seed = 1,
-          control = lmmnn_control(hidden_units = integer(0), epochs = 10L, patience = NULL)),
-    warning = function(w) { warned <<- conditionMessage(w); invokeRestart("muffleWarning") })
-  zero <- ranef(fit)$g[[1]] == 0
-  # pylmmnn's 5-point quadrature underflows here; once it is fixed, the effects
-  # are non-zero and no warning is given
-  if (any(zero)) expect_match(warned, "exactly 0") else expect_null(warned)
+  d$y <- rbinom(12000, 1, plogis(d$x1 + b[d$g]))
+  fit <- lmmnn(y ~ x1 + (1 | g), d, family = binomial(), seed = 1,
+               control = lmmnn_control(hidden_units = integer(0), epochs = 10L, patience = NULL))
+  bh <- ranef(fit)$g[[1]]
+  expect_false(any(bh == 0))
+  # the intercept is absorbed by f, so compare centred effects
+  expect_lt(max(abs((bh - mean(bh)) - (b - mean(b)))), 0.25)
 })

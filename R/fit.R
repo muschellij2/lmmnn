@@ -22,8 +22,7 @@
 #'   *last groups* in that order, not a random subsample.
 #' @param max_n_blup In spatial mode, the BLUP uses a random subsample of at
 #'   most this many training rows (it needs a dense n x n solve).
-#' @param refit_variances Logical; binomial models with several grouping
-#'   factors only. After training, re-estimate the variance components on the
+#' @param refit_variances Logical; binomial models only. After training, re-estimate the variance components on the
 #'   full training data with f(X) held fixed, by maximising the Laplace
 #'   likelihood (as `lme4::glmer` does with f(X) as an offset), and predict the
 #'   random effects with them. The estimates from the minibatch loss alone,
@@ -78,8 +77,8 @@ lmmnn_control <- function(hidden_units = c(100L, 50L, 25L, 12L), dropout = NULL,
 #' weights of \eqn{f} and the variance components are trained jointly by
 #' minimising the mixed-model negative log-likelihood on minibatches, and the
 #' random effects are then predicted (Simchoni and Rosset, 2023): by their BLUP
-#' in Gaussian models; in binomial models by their posterior means (one
-#' grouping factor) or conditional modes (several). The computation is done by the Python `lmmnn` library through
+#' in Gaussian models; in binomial models by their conditional modes
+#' (as `lme4::ranef()` gives for `glmer`). The computation is done by the Python `lmmnn` library through
 #' reticulate.
 #'
 #' The random-effect structure is given in `lme4` syntax; see
@@ -415,7 +414,6 @@ lmmnn_engine <- function(X, y, mode, groups, levels, time, coords, slope_degree,
 
   # --- random effects, keyed by original level labels
   ranef <- extract_ranef(est, mode, groups, levels, re_names, spatial)
-  check_zero_ranef(ranef, varcomp, mode)
 
   hist <- pyr(est$history_$history)
   hist <- lapply(hist, function(h) as.numeric(unlist(h)))
@@ -492,23 +490,6 @@ extract_ranef <- function(est, mode, groups, levels, re_names, spatial) {
   })
   names(out) <- gnames
   structure(out, class = "ranef.lmmnn")
-}
-
-# pylmmnn (at the pinned commit) predicts the random effects of a single-factor
-# binomial GLMM with fixed 5-point Gauss-Hermite quadrature, which underflows
-# for large clusters and then returns exactly 0. A real estimate is (almost
-# surely) never exactly 0, so warn when that happens.
-check_zero_ranef <- function(ranef, varcomp, mode) {
-  if (mode != "glmm" || length(ranef) != 1) return(invisible(FALSE))
-  b <- ranef[[1]][[1]]
-  zero <- sum(b == 0, na.rm = TRUE)
-  if (zero && any(varcomp$sigma2_b > 1e-8)) {
-    warning(zero, " of ", length(b), " predicted random effects are exactly 0. The Python ",
-            "lmmnn library's single-factor binomial GLMM underflows for large clusters; ",
-            "predictions for these groups ignore their random effect.", call. = FALSE)
-    return(invisible(TRUE))
-  }
-  invisible(FALSE)
 }
 
 sq_dist <- function(A, B) {

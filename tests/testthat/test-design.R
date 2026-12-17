@@ -93,13 +93,14 @@ test_that("gaussian models need fewer levels than observations (as in lme4)", {
   expect_error(lmmnn_fit(matrix(d$x), d$y, groups = d$id), "fewer levels than observations")
 })
 
-test_that("exactly-zero random effects of a single-factor glmm trigger a warning", {
-  vc <- list(sigma2_b = c(g = 0.5))
-  re <- list(g = data.frame(`(Intercept)` = c(0, 0.3, 0), check.names = FALSE))
-  expect_warning(out <- check_zero_ranef(re, vc, "glmm"), "2 of 3 predicted random effects are exactly 0")
-  expect_true(out)
-  re$g[[1]] <- c(-0.1, 0.3, 0.2)
-  expect_silent(check_zero_ranef(re, vc, "glmm"))
-  expect_silent(check_zero_ranef(list(g = data.frame(b = 0)), vc, "intercepts"))
-  expect_silent(check_zero_ranef(list(a = re$g, b = re$g), list(sigma2_b = c(a = 1, b = 1)), "glmm"))
+test_that("glmm estimation note describes the Laplace fit and the refit", {
+  obj <- list(mode = "glmm", control = list(refit_variances = TRUE),
+              varcomp = list(sigma2_b = c(g = 1)))
+  expect_equal(estimation_note(obj), paste0("Laplace approximation; random effects are ",
+    "conditional modes; variance re-estimated on the full training data with f(X) fixed"))
+  obj$varcomp$sigma2_b <- c(a = 1, b = 1)
+  expect_match(estimation_note(obj), "; variances re-estimated")
+  obj$control$refit_variances <- FALSE
+  expect_equal(estimation_note(obj), "Laplace approximation; random effects are conditional modes")
+  expect_null(estimation_note(list(mode = "intercepts")))
 })

@@ -22,6 +22,28 @@ test_that("with a linear f(X), LMMNN approximately agrees with lme4::lmer", {
   expect_gt(cor(predict(fit, d), predict(ref, d)), 0.99)
 })
 
+test_that("single-factor logistic GLMM with a linear f(X) approximately agrees with lme4::glmer", {
+  skip_if_no_lmmnn()
+  skip_if_not_installed("lme4")
+  set.seed(8)
+  n <- 4000; q <- 100
+  d <- data.frame(x1 = rnorm(n), x2 = rnorm(n), g = factor(sample(q, n, TRUE)))
+  b <- rnorm(q)
+  d$y <- rbinom(n, 1, plogis(-0.5 + d$x1 - 0.5 * d$x2 + b[d$g]))
+  ref <- lme4::glmer(y ~ x1 + x2 + (1 | g), d, family = binomial())
+  fit <- lmmnn(y ~ x1 + x2 + (1 | g), d, family = binomial(), seed = 1,
+               control = lmmnn_control(hidden_units = integer(0), epochs = 200L,
+                                       learning_rate = 0.01, patience = 20L))
+  vl <- as.data.frame(lme4::VarCorr(ref))
+  vn <- as.data.frame(VarCorr(fit))
+  expect_equal(vn$vcov[vn$grp == "g"], vl$vcov[vl$grp == "g"], tolerance = 0.2)
+  rl <- lme4::ranef(ref)$g
+  rn <- ranef(fit)$g
+  expect_equal(rownames(rn), rownames(rl))
+  expect_gt(cor(rn[[1]], rl[[1]]), 0.99)
+  expect_gt(cor(qlogis(predict(fit, d)), predict(ref, d, type = "link")), 0.99)
+})
+
 test_that("crossed logistic GLMM with a linear f(X) approximately agrees with lme4::glmer", {
   skip_if_no_lmmnn()
   skip_if_not_installed("lme4")

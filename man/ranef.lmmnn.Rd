@@ -15,8 +15,8 @@
 A list of data frames, of class \code{"ranef.lmmnn"}.
 }
 \description{
-Predicted random effects: BLUPs for Gaussian models; for binomial models,
-posterior means (one grouping factor) or conditional modes (several).
+Predicted random effects: BLUPs for Gaussian models; conditional modes for
+binomial models.
 One data frame per grouping factor with the
 original level labels as row names (like \code{lme4::ranef()}): column
 \code{(Intercept)} for random intercepts, plus one column per power of time

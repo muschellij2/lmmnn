@@ -33,8 +33,8 @@ intercept and random coefficients on the \emph{raw} powers \eqn{t, t^2, \ldots}
 coefficients, \code{||} fixes them at zero.
 \item \code{+ gp(lon, lat)}: spatial Gaussian-process random effect (\code{"spatial"}).
 \item \code{family = binomial()} with \code{(1 | g)} or crossed \code{(1 | g1) + (1 | g2)}:
-logistic GLMM (\code{"glmm"}). One grouping factor uses Gauss-Hermite
-quadrature; several use the Laplace approximation, as \code{lme4::glmer} does.
+logistic GLMM (\code{"glmm"}), fitted with the Laplace approximation, as
+\code{lme4::glmer} does.
 }
 }
 \examples{

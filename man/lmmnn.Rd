@@ -47,8 +47,8 @@ are random effects and \eqn{\varepsilon \sim N(0, \sigma^2_e I)}. The
 weights of \eqn{f} and the variance components are trained jointly by
 minimising the mixed-model negative log-likelihood on minibatches, and the
 random effects are then predicted (Simchoni and Rosset, 2023): by their BLUP
-in Gaussian models; in binomial models by their posterior means (one
-grouping factor) or conditional modes (several). The computation is done by the Python \code{lmmnn} library through
+in Gaussian models; in binomial models by their conditional modes
+(as \code{lme4::ranef()} gives for \code{glmer}). The computation is done by the Python \code{lmmnn} library through
 reticulate.
 }
 \details{

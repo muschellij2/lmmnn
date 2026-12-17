@@ -182,8 +182,8 @@ predict.lmmnn <- function(object, newdata = NULL, type = c("response", "link"),
 
 #' Predicted random effects of an lmmnn model
 #'
-#' Predicted random effects: BLUPs for Gaussian models; for binomial models,
-#' posterior means (one grouping factor) or conditional modes (several).
+#' Predicted random effects: BLUPs for Gaussian models; conditional modes for
+#' binomial models.
 #' One data frame per grouping factor with the
 #' original level labels as row names (like `lme4::ranef()`): column
 #' `(Intercept)` for random intercepts, plus one column per power of time
@@ -374,12 +374,11 @@ group_summary <- function(object) {
 
 estimation_note <- function(object) {
   if (object$mode != "glmm") return(NULL)
-  if (length(object$varcomp$sigma2_b) <= 1) {
-    return("Gauss-Hermite quadrature; random effects are posterior means")
+  refit <- if (!isFALSE(object$control$refit_variances)) {
+    paste0("; variance", if (length(object$varcomp$sigma2_b) > 1) "s",
+           " re-estimated on the full training data with f(X) fixed")
   }
-  paste0("Laplace approximation; random effects are conditional modes",
-         if (!isFALSE(object$control$refit_variances))
-           "; variances re-estimated on the full training data with f(X) fixed")
+  paste0("Laplace approximation; random effects are conditional modes", refit)
 }
 
 python_status <- function(object) {

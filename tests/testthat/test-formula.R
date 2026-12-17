@@ -45,11 +45,14 @@ test_that("spatial gp() term", {
 test_that("binomial family gives glmm", {
   expect_equal(parse_lmmnn_formula(y ~ x + (1 | g), binomial())$mode, "glmm")
   expect_equal(parse_lmmnn_formula(y ~ x + (1 | g), "binomial")$mode, "glmm")
+  pf <- parse_lmmnn_formula(y ~ x + (1 | g) + (1 | h), binomial())
+  expect_equal(pf$mode, "glmm")
+  expect_equal(vapply(pf$groups, `[[`, "", "name"), c("g", "h"))
+  expect_equal(parse_lmmnn_formula(y ~ x + (1 | a/b), binomial())$mode, "glmm")
 })
 
 test_that("unsupported combinations error clearly", {
   expect_error(parse_lmmnn_formula(y ~ x + (1 | g) + gp(a, b)), "spatial gp\\(\\) term with grouping")
-  expect_error(parse_lmmnn_formula(y ~ x + (1 | g) + (1 | h), binomial()), "single random intercept")
   expect_error(parse_lmmnn_formula(y ~ x + (1 + t | s), binomial()), "not supported with family = binomial")
   expect_error(parse_lmmnn_formula(y ~ x + gp(a, b), binomial()), "not supported with family = binomial")
   expect_error(parse_lmmnn_formula(y ~ x + (1 + t | s) + (1 | g)), "single grouping factor")

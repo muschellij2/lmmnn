@@ -22,8 +22,11 @@ $f(X)$ trained *jointly* with the variance components of a mixed model,
 $$y = f(X) + Zb + \varepsilon,\qquad b \sim N(0, D),\ \varepsilon \sim N(0, \sigma^2_e I),$$
 
 by minimising the mixed-model negative log-likelihood on minibatches. After
-training, the random effects are predicted by their BLUP
-$\hat b = D Z^\top V^{-1}(y - \hat f(X))$. The computation runs in the Python
+training, the random effects of this Gaussian model are predicted by their
+BLUP $\hat b = D Z^\top V^{-1}(y - \hat f(X))$ with $V = Z D Z^\top + \sigma^2_e I$.
+For binary outcomes (below) the model is logistic and the BLUP formula does
+not apply: the random effects are predicted by their conditional modes, as
+`lme4::ranef()` does for `glmer`. The computation runs in the Python
 `lmmnn` library via reticulate; the random-effect structure is written in
 `lme4` syntax.
 
@@ -33,6 +36,13 @@ lmmnn_available(initialize = TRUE)
 f_true <- function(x1, x2, x3) cos(2 * x1) + x2^2 + x1 * x3
 ctl <- lmmnn_control(hidden_units = c(32, 16), epochs = 60)
 ```
+
+Every example below fits one simulated dataset, to show how the package is
+used. The estimates, mean squared errors and correlations they print describe
+that dataset only: they are not evidence of general accuracy, unbiasedness or
+superiority over other methods. `tools/sim-glmm.R` in the source repository
+runs a replicated simulation for the binary models; its results, with Monte
+Carlo standard errors, are in `tools/sim-glmm-results.md`.
 
 ## Random intercepts
 
@@ -49,7 +59,8 @@ fit <- lmmnn(y ~ x1 + x2 + x3 + (1 | school), train, seed = 1, control = ctl)
 fit
 ```
 
-The BLUPs are keyed by the original levels, like `lme4::ranef()`:
+The predicted random effects (here BLUPs) are keyed by the original levels,
+like `lme4::ranef()`:
 
 ```{r ranef}
 head(ranef(fit)$school)
@@ -76,8 +87,11 @@ lme4::VarCorr(lmm)
 c(lmmnn = mse(predict(fit, test)), lmer = mse(predict(lmm, test, allow.new.levels = TRUE)))
 ```
 
-With `hidden_units = integer(0)` the network is linear and LMMNN is an
-ordinary (ML) linear mixed model, so it should agree with `lmer`:
+With `hidden_units = integer(0)` the network is linear and LMMNN fits the
+same model as a maximum-likelihood linear mixed model, so its estimates should
+be close to `lmer`'s, though not identical: the variance components are
+estimated from minibatches, and by default the last 10% of groups are held
+out of training for early stopping (`validation_split`).
 
 ```{r lme4-linear}
 d$y_lin <- 1 + d$x1 - 0.5 * d$x2 + b[as.character(d$school)] + rnorm(n)
@@ -141,8 +155,14 @@ points(locs, pch = 20, cex = 0.6)
 
 ## Binary outcomes (GLMM)
 
-`family = binomial()` with a single random intercept fits a logistic
-LMMNN; `predict()` returns $P(y = 1)$ (or the logit with `type = "link"`).
+`family = binomial()` fits a logistic LMMNN; `predict()` returns
+$P(y = 1)$ (or the logit with `type = "link"`). The loss uses the Laplace
+approximation, as `lme4::glmer` does. After training, the variance components
+are re-estimated on the full training data with f(X) held fixed
+(`refit_variances = TRUE` in `lmmnn_control()`), maximising the same Laplace
+likelihood as `glmer` with f(X) as an offset. The estimates from the minibatch
+loss alone are kept in `fit$varcomp$sigma2_b_minibatch`; they can differ
+noticeably from the full-data estimates.
 
 ```{r glmm}
 set.seed(5)
@@ -154,10 +174,28 @@ dg$y <- rbinom(n, 1, plogis(f_true(dg$x1, dg$x2, dg$x3) - 1 + bg[dg$cluster]))
 fit_g <- lmmnn(y ~ x1 + x2 + x3 + (1 | cluster), dg[1:4000, ], family = binomial(),
                seed = 1, control = ctl)
 VarCorr(fit_g)
+fit_g$varcomp$sigma2_b_minibatch
 p <- predict(fit_g, dg[4001:n, ])
 summary(p)
 glmm <- lme4::glmer(y ~ x1 + x2 + x3 + (1 | cluster), dg[1:4000, ], family = binomial())
 lme4::VarCorr(glmm)
+```
+
+Crossed random intercepts work the same way.
+
+```{r glmm-crossed}
+set.seed(6)
+dg$region <- sample(30, n, TRUE)
+br <- rnorm(30, sd = sqrt(0.5))
+dg$y2 <- rbinom(n, 1, plogis(f_true(dg$x1, dg$x2, dg$x3) - 1 + bg[dg$cluster] +
+                               br[dg$region]))
+fit_gc <- lmmnn(y2 ~ x1 + x2 + x3 + (1 | cluster) + (1 | region), dg[1:4000, ],
+                family = binomial(), seed = 1, control = ctl)
+VarCorr(fit_gc)
+fit_gc$varcomp$sigma2_b_minibatch
+glmm_c <- lme4::glmer(y2 ~ x1 + x2 + x3 + (1 | cluster) + (1 | region), dg[1:4000, ],
+                      family = binomial())
+lme4::VarCorr(glmm_c)
 ```
 
 ## Saving models

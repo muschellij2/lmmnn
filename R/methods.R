@@ -8,7 +8,8 @@ nlme::ranef
 nlme::VarCorr
 
 # Contribution Z b_hat of the random effects, computed in R from the stored
-# BLUPs (identical to the Python estimator's predict_random_effects()).
+# predicted random effects (identical to the Python estimator's
+# predict_random_effects()).
 re_contribution <- function(object, groups = NULL, time = NULL, coords = NULL,
                             allow.new.levels = TRUE, which = NULL) {
   mode <- object$mode
@@ -47,6 +48,22 @@ re_contribution <- function(object, groups = NULL, time = NULL, coords = NULL,
   }
   if (mode == "slopes") out[is.na(time)] <- NA
   out
+}
+
+# Put new feature columns in training order: by name when newdata has column
+# names, by position otherwise (or when training used the default x1, x2, ...
+# names and newdata's names are different ones).
+match_feature_columns <- function(X, train_names, named) {
+  p <- length(train_names)
+  if (ncol(X) != p) {
+    stop("newdata gives ", ncol(X), " fixed-effect columns, the model has ", p, ".", call. = FALSE)
+  }
+  if (!named || !p || identical(colnames(X), train_names)) return(X)
+  miss <- setdiff(train_names, colnames(X))
+  if (!length(miss)) return(X[, train_names, drop = FALSE])
+  if (identical(train_names, paste0("x", seq_len(p)))) return(X)
+  stop("newdata lacks column(s) ", paste(miss, collapse = ", "),
+       " used in fitting.", call. = FALSE)
 }
 
 # Which grouping factors a re.form selects (NULL = all, character() = none).
@@ -90,18 +107,14 @@ new_data_parts <- function(object, newdata, groups = NULL, time = NULL, coords =
       if (!is.null(pf$coords)) coords <- as.matrix(newdata[pf$coords])
     }
   } else {
+    named <- !is.null(colnames(newdata))
     X <- as_feature_matrix(newdata)
+    X <- match_feature_columns(X, object$x_colnames, named)
     n <- nrow(X)
     if (need_re && object$mode != "spatial") {
       if (is.null(groups)) stop("Supply `groups` for the new rows.", call. = FALSE)
       groups <- as_group_frame(groups)
       names(groups) <- names(object$ranef)
-    }
-  }
-  if (!identical(colnames(X), object$x_colnames) && length(object$x_colnames)) {
-    if (ncol(X) != length(object$x_colnames)) {
-      stop("newdata gives ", ncol(X), " fixed-effect columns, the model has ",
-           length(object$x_colnames), ".", call. = FALSE)
     }
   }
   if (need_re) {
@@ -167,9 +180,11 @@ predict.lmmnn <- function(object, newdata = NULL, type = c("response", "link"),
   if (type == "response") object$family$linkinv(eta) else eta
 }
 
-#' Random effects (BLUPs) of an lmmnn model
+#' Predicted random effects of an lmmnn model
 #'
-#' Predicted random effects, one data frame per grouping factor with the
+#' Predicted random effects: BLUPs for Gaussian models; conditional modes for
+#' binomial models.
+#' One data frame per grouping factor with the
 #' original level labels as row names (like `lme4::ranef()`): column
 #' `(Intercept)` for random intercepts, plus one column per power of time
 #' for random slopes. For spatial models, a single data frame `gp` with the
@@ -285,7 +300,8 @@ print.VarCorr.lmmnn <- function(x, digits = max(3, getOption("digits") - 2), ...
         if (fz[i, j]) "." else formatC(x$corr[i, j], digits = 2, format = "f")
       }, "")
     })
-    names(cols) <- c("Corr", rep("", max(0, k - 2)))
+    # distinct blank names: as.data.frame() would deparse empty ones
+    names(cols) <- c("Corr", strrep(" ", seq_len(max(0, k - 2))))
     out <- cbind(out, as.data.frame(cols, check.names = FALSE, stringsAsFactors = FALSE))
   }
   print(out, right = FALSE, row.names = FALSE)
@@ -310,17 +326,24 @@ fitted.lmmnn <- function(object, ...) {
 #'
 #' @param object A fitted `"lmmnn"` object.
 #' @param type `"response"` (observed minus fitted, the latter including the
-#'   random effects) or `"pearson"` (divided by the residual standard
-#'   deviation, or by \eqn{\sqrt{p(1-p)}} for binomial models).
+#'   random effects), `"pearson"` (divided by the residual standard
+#'   deviation, or by \eqn{\sqrt{p(1-p)}} for binomial models) or
+#'   `"deviance"` (signed square roots of the observations' contributions to
+#'   the deviance; the default for `lme4::glmer` fits, and equal to the
+#'   response residuals for gaussian models).
 #' @param ... Unused.
 #' @return A numeric vector.
 #' @export
-residuals.lmmnn <- function(object, type = c("response", "pearson"), ...) {
+residuals.lmmnn <- function(object, type = c("response", "pearson", "deviance"), ...) {
   type <- match.arg(type)
   mu <- object$fitted.values
-  r <- object$y - mu
+  y <- object$y
+  r <- y - mu
+  binomial <- object$family$family == "binomial"
   if (type == "pearson") {
-    r <- if (object$family$family == "binomial") r / sqrt(mu * (1 - mu)) else r / sqrt(object$varcomp$sigma2_e)
+    r <- if (binomial) r / sqrt(mu * (1 - mu)) else r / sqrt(object$varcomp$sigma2_e)
+  } else if (type == "deviance" && binomial) {
+    r <- sign(r) * sqrt(object$family$dev.resids(y, mu, rep(1, length(y))))
   }
   stats::naresid(object$na.action, r)
 }
@@ -350,6 +373,15 @@ group_summary <- function(object) {
   paste(names(object$ranef), vapply(object$ranef, nrow, 1L), sep = ", ", collapse = "; ")
 }
 
+estimation_note <- function(object) {
+  if (object$mode != "glmm") return(NULL)
+  refit <- if (!isFALSE(object$control$refit_variances)) {
+    paste0("; variance", if (length(object$varcomp$sigma2_b) > 1) "s",
+           " re-estimated on the full training data with f(X) fixed")
+  }
+  paste0("Laplace approximation; random effects are conditional modes", refit)
+}
+
 python_status <- function(object) {
   if (has_live_network(object)) return(NULL)
   if (!is.null(object$weights_raw)) {
@@ -363,6 +395,8 @@ print.lmmnn <- function(x, digits = max(3, getOption("digits") - 3), ...) {
   cat("LMMNN fit (mode: ", x$mode, ", family: ", x$family$family, ")\n", sep = "")
   if (!is.null(x$formula)) cat("Formula:", deparse1(x$formula), "\n")
   cat("Network:", describe_network(x), "\n")
+  est <- estimation_note(x)
+  if (!is.null(est)) cat("Estimation:", est, "\n")
   cat("Random effects:\n")
   print(VarCorr(x), digits = digits)
   cat("Number of obs: ", x$nobs, ", groups: ", group_summary(x), "\n", sep = "")
@@ -394,6 +428,10 @@ summary.lmmnn <- function(object, ...) {
   structure(list(
     call = object$call, mode = object$mode, family = object$family,
     formula = object$formula, network = describe_network(object),
+    estimation = estimation_note(object),
+    sigma2_b_minibatch = if (!identical(unname(object$varcomp$sigma2_b_minibatch),
+                                        unname(object$varcomp$sigma2_b)))
+      object$varcomp$sigma2_b_minibatch,
     varcor = VarCorr(object), nobs = object$nobs, groups = group_summary(object),
     resid = stats::quantile(residuals(object, type = "pearson"), na.rm = TRUE),
     n_epochs = object$n_epochs, epochs_max = object$control$epochs,
@@ -407,13 +445,20 @@ summary.lmmnn <- function(object, ...) {
 print.summary.lmmnn <- function(x, digits = max(3, getOption("digits") - 3), ...) {
   cat("LMMNN fit (mode: ", x$mode, ", family: ", x$family$family, ")\n", sep = "")
   if (!is.null(x$formula)) cat("Formula:", deparse1(x$formula), "\n")
-  cat("Network:", x$network, "\n\n")
+  cat("Network:", x$network, "\n")
+  if (!is.null(x$estimation)) cat("Estimation:", x$estimation, "\n")
+  cat("\n")
   cat("Scaled residuals:\n")
   r <- x$resid
   names(r) <- c("Min", "1Q", "Median", "3Q", "Max")
   print(r, digits = digits)
   cat("\nRandom effects:\n")
   print(x$varcor, digits = digits)
+  if (length(x$sigma2_b_minibatch)) {
+    cat("Variances from training alone: ",
+        paste(names(x$sigma2_b_minibatch), format(x$sigma2_b_minibatch, digits = digits),
+              collapse = ", "), "\n", sep = "")
+  }
   cat("Number of obs: ", x$nobs, ", groups: ", x$groups, "\n\n", sep = "")
   cat("Training: ", x$n_epochs, " of ", x$epochs_max, " epochs; final loss ",
       format(x$loss, digits = digits), sep = "")

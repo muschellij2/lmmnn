@@ -2,7 +2,7 @@
 % Please edit documentation in R/methods.R
 \name{ranef.lmmnn}
 \alias{ranef.lmmnn}
-\title{Random effects (BLUPs) of an lmmnn model}
+\title{Predicted random effects of an lmmnn model}
 \usage{
 \method{ranef}{lmmnn}(object, ...)
 }
@@ -15,7 +15,9 @@
 A list of data frames, of class \code{"ranef.lmmnn"}.
 }
 \description{
-Predicted random effects, one data frame per grouping factor with the
+Predicted random effects: BLUPs for Gaussian models; conditional modes for
+binomial models.
+One data frame per grouping factor with the
 original level labels as row names (like \code{lme4::ranef()}): column
 \code{(Intercept)} for random intercepts, plus one column per power of time
 for random slopes. For spatial models, a single data frame \code{gp} with the

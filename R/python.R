@@ -1,13 +1,13 @@
 # Python-side management -------------------------------------------------------
 
-# The Python library is pinned to a commit of the `fix/clip-constraint` branch of
-# https://github.com/muschellij2/pylmmnn (PR #6, onto `feat/estimator`, PR #4, which is
-# stacked on #2 and #3); it makes the NLL layer work with Keras 3.12, the newest Keras
-# on Python 3.10. Once #6 is merged, track `feat/estimator` again. Keep this in sync with that
+# The Python library is pinned to a commit of the `main` branch of
+# https://github.com/muschellij2/pylmmnn, the fork's integration branch: it merges the
+# stacked PRs (Keras 3 / NumPy 2 fixes, packaging, the LMMNN estimator, the clip
+# constraint and crossed-effects GLMM) and contains upstream main. Keep this in sync with that
 # branch; `tools/check-python-sync.R` and the `python-sync` workflow compare it
 # against the fork and against upstream (gsimchoni/lmmnn).
 .lmmnn_python_repo <- "https://github.com/muschellij2/pylmmnn"
-.lmmnn_python_ref <- "7c3a7a453113c631395b497826506cccc83ec739"
+.lmmnn_python_ref <- "5236fa7b199d99cfc20254edf1382a0e17659e14"
 .lmmnn_python_version <- ">=3.10,<3.13"
 .lmmnn_tensorflow <- "tensorflow>=2.16"
 # Intel macOS only has TensorFlow 2.16 (numpy < 2); Keras >= 3.16 calls

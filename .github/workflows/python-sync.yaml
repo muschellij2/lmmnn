@@ -1,5 +1,5 @@
 # Weekly check that the pinned Python lmmnn commit matches the fork's
-# tracked pylmmnn branch (fix/clip-constraint until PR #6 is merged, then feat/estimator) and that the fork has no unmerged upstream commits.
+# tracked pylmmnn branch (the fork's main) and that the fork has no unmerged upstream commits.
 on:
   schedule:
     - cron: "17 6 * * 1"

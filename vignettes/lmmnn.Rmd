@@ -33,7 +33,8 @@ Every example below fits one simulated dataset, to show how the package is
 used. The estimates, mean squared errors and correlations they print describe
 that dataset only: they are not evidence of general accuracy, unbiasedness or
 superiority over other methods. `tools/sim-glmm.R` in the source repository
-runs a replicated simulation for the binary models.
+runs a replicated simulation for the binary models; its results, with Monte
+Carlo standard errors, are in `tools/sim-glmm-results.md`.
 
 ## Random intercepts
 

@@ -79,7 +79,7 @@ for (sc in names(scenarios)) for (rep_i in seq_len(reps)) {
   rn <- setNames(lapply(names(S$q), function(g) level_values(ranef(fit)[[g]], S$q[[g]])), names(S$q))
   add("lmmnn", fit$varcomp$sigma2_b, rn, predict(fit, d[te, ]),
       if (length(warn)) "zero-effect warning" else "")
-  if (length(S$q) > 1) add("lmmnn_minibatch", fit$varcomp$sigma2_b_minibatch, NULL, NULL)
+  add("lmmnn_minibatch", fit$varcomp$sigma2_b_minibatch, NULL, NULL)
 
   for (oracle in c(FALSE, TRUE)) {
     fg <- if (oracle) update(fo, . ~ . - x1 - x2 - x3 + offset(off)) else fo

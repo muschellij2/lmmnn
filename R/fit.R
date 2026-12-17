@@ -342,6 +342,11 @@ as_group_frame <- function(groups) {
 
 lmmnn_engine <- function(X, y, mode, groups, levels, time, coords, slope_degree,
                          estimate_cors, re_names, family, seed, control, keep_weights) {
+  one <- names(levels)[lengths(levels) < 2]
+  if (length(one)) {
+    stop("Grouping factor(s) ", paste(one, collapse = ", "),
+         " must have more than one level (as in lme4).", call. = FALSE)
+  }
   check_python()
   n <- nrow(X)
   y_raw <- y

@@ -10,8 +10,11 @@
   (several use the Laplace approximation, as `lme4::glmer` does; see
   `refit_variances` in `lmmnn_control()`). `lmmnn_fit()`: matrix interface.
 * Methods: `print`, `summary`, `VarCorr`, `ranef`, `predict` (with `re.form`,
-  `type`, `allow.new.levels`), `fitted`, `residuals`, `plot`, `nobs`,
-  `formula`, `family`.
+  `type`, `allow.new.levels`), `fitted`, `residuals` (response, Pearson and
+  deviance), `plot`, `nobs`, `formula`, `family`. For GLMMs, `print()` and
+  `summary()` say how the model was estimated, and `summary()` shows the
+  variances from training alone when they were re-estimated.
+* A grouping factor with a single level is an error, as in `lme4`.
 * Fitted models keep all estimates in R and the network weights as bytes, so
   they survive `saveRDS()`/`readRDS()`; `save_lmmnn()`/`load_lmmnn()`.
 * Python requirements are declared with `reticulate::py_require()` via

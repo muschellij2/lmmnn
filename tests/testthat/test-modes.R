@@ -94,3 +94,53 @@ test_that("glmm returns probabilities and improves on the fixed part", {
   expect_true(all(fitted(fit) > 0 & fitted(fit) < 1))
   expect_true(all(is.finite(residuals(fit, type = "pearson"))))
 })
+
+test_that("crossed glmm: refit, reporting, residuals and saveRDS", {
+  skip_if_no_lmmnn()
+  set.seed(9)
+  n <- 3000
+  d <- data.frame(x1 = runif(n, -1, 1), x2 = runif(n, -1, 1), x3 = runif(n, -1, 1),
+                  a = factor(sample(30, n, TRUE)), b = factor(sample(20, n, TRUE)))
+  d$y <- rbinom(n, 1, plogis(f_true(d$x1, d$x2, d$x3) - 1 + rnorm(30)[d$a] +
+                               rnorm(20, sd = sqrt(0.5))[d$b]))
+  fo <- y ~ x1 + x2 + x3 + (1 | a) + (1 | b)
+  fit <- lmmnn(fo, d, family = binomial(), seed = 1, control = fast_control())
+  fit0 <- lmmnn(fo, d, family = binomial(), seed = 1,
+                control = fast_control(refit_variances = FALSE))
+  # same seed, so training is identical: refit_variances only changes the variances
+  expect_equal(fit0$varcomp$sigma2_b, fit0$varcomp$sigma2_b_minibatch)
+  expect_equal(fit$varcomp$sigma2_b_minibatch, fit0$varcomp$sigma2_b, tolerance = 1e-6)
+  expect_false(isTRUE(all.equal(fit$varcomp$sigma2_b, fit$varcomp$sigma2_b_minibatch)))
+  expect_true(all(fit$varcomp$sigma2_b > 0.1 & fit$varcomp$sigma2_b < 3))
+
+  expect_output(print(fit), "Laplace approximation.*re-estimated")
+  expect_output(print(summary(fit)), "Variances from training alone")
+  expect_output(print(fit0), "Laplace approximation; random effects are conditional modes \n")
+  expect_false(any(grepl("training alone", capture.output(print(summary(fit0))))))
+
+  mu <- fitted(fit)
+  rd <- residuals(fit, type = "deviance")
+  expect_equal(sum(rd^2), -2 * sum(d$y * log(mu) + (1 - d$y) * log(1 - mu)))
+  expect_equal(sign(rd), sign(residuals(fit)))
+
+  f <- tempfile(fileext = ".rds")
+  saveRDS(fit, f)
+  fit2 <- readRDS(f)
+  expect_equal(predict(fit2, d[1:50, ]), predict(fit, d[1:50, ]))
+  expect_equal(ranef(fit2), ranef(fit))
+})
+
+test_that("single-group glmm is described as quadrature; gaussian deviance residuals are response residuals", {
+  skip_if_no_lmmnn()
+  s <- sim_intercepts(n = 1500, q = 30)
+  fit <- lmmnn(y ~ x1 + x2 + x3 + (1 | school), s$data, seed = 1,
+               control = lmmnn_control(hidden_units = 8L, epochs = 10L, patience = NULL))
+  expect_equal(residuals(fit, type = "deviance"), residuals(fit))
+  expect_false(any(grepl("Estimation", capture.output(print(fit)))))
+  d <- s$data
+  d$yb <- as.numeric(d$y > median(d$y))
+  fb <- lmmnn(yb ~ x1 + x2 + x3 + (1 | school), d, family = binomial(), seed = 1,
+              control = lmmnn_control(hidden_units = 8L, epochs = 10L, patience = NULL))
+  expect_output(print(fb), "Gauss-Hermite quadrature")
+  expect_null(summary(fb)$sigma2_b_minibatch)
+})

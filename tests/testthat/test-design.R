@@ -55,3 +55,11 @@ test_that("lmmnn_available() does not start Python by default", {
     expect_type(lmmnn_available(), "logical")
   }
 })
+
+test_that("a grouping factor with a single level is an error (as in lme4)", {
+  d <- data.frame(y = rep(0:1, 10), x = seq_len(20), g = rep(1:2, 10), one = "k")
+  expect_error(lmmnn(y ~ x + (1 | g) + (1 | one), d, family = binomial()),
+               "one must have more than one level")
+  expect_error(lmmnn(y ~ x + (1 | one), d), "one must have more than one level")
+  expect_error(lmmnn_fit(matrix(d$x), d$y, groups = d$one), "more than one level")
+})

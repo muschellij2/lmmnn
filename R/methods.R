@@ -310,17 +310,24 @@ fitted.lmmnn <- function(object, ...) {
 #'
 #' @param object A fitted `"lmmnn"` object.
 #' @param type `"response"` (observed minus fitted, the latter including the
-#'   random effects) or `"pearson"` (divided by the residual standard
-#'   deviation, or by \eqn{\sqrt{p(1-p)}} for binomial models).
+#'   random effects), `"pearson"` (divided by the residual standard
+#'   deviation, or by \eqn{\sqrt{p(1-p)}} for binomial models) or
+#'   `"deviance"` (signed square roots of the observations' contributions to
+#'   the deviance; the default for `lme4::glmer` fits, and equal to the
+#'   response residuals for gaussian models).
 #' @param ... Unused.
 #' @return A numeric vector.
 #' @export
-residuals.lmmnn <- function(object, type = c("response", "pearson"), ...) {
+residuals.lmmnn <- function(object, type = c("response", "pearson", "deviance"), ...) {
   type <- match.arg(type)
   mu <- object$fitted.values
-  r <- object$y - mu
+  y <- object$y
+  r <- y - mu
+  binomial <- object$family$family == "binomial"
   if (type == "pearson") {
-    r <- if (object$family$family == "binomial") r / sqrt(mu * (1 - mu)) else r / sqrt(object$varcomp$sigma2_e)
+    r <- if (binomial) r / sqrt(mu * (1 - mu)) else r / sqrt(object$varcomp$sigma2_e)
+  } else if (type == "deviance" && binomial) {
+    r <- sign(r) * sqrt(object$family$dev.resids(y, mu, rep(1, length(y))))
   }
   stats::naresid(object$na.action, r)
 }
@@ -350,6 +357,16 @@ group_summary <- function(object) {
   paste(names(object$ranef), vapply(object$ranef, nrow, 1L), sep = ", ", collapse = "; ")
 }
 
+estimation_note <- function(object) {
+  if (object$mode != "glmm") return(NULL)
+  if (length(object$varcomp$sigma2_b) <= 1) {
+    return("Gauss-Hermite quadrature; random effects are posterior means")
+  }
+  paste0("Laplace approximation; random effects are conditional modes",
+         if (!isFALSE(object$control$refit_variances))
+           "; variances re-estimated on the full training data with f(X) fixed")
+}
+
 python_status <- function(object) {
   if (has_live_network(object)) return(NULL)
   if (!is.null(object$weights_raw)) {
@@ -363,6 +380,8 @@ print.lmmnn <- function(x, digits = max(3, getOption("digits") - 3), ...) {
   cat("LMMNN fit (mode: ", x$mode, ", family: ", x$family$family, ")\n", sep = "")
   if (!is.null(x$formula)) cat("Formula:", deparse1(x$formula), "\n")
   cat("Network:", describe_network(x), "\n")
+  est <- estimation_note(x)
+  if (!is.null(est)) cat("Estimation:", est, "\n")
   cat("Random effects:\n")
   print(VarCorr(x), digits = digits)
   cat("Number of obs: ", x$nobs, ", groups: ", group_summary(x), "\n", sep = "")
@@ -394,6 +413,10 @@ summary.lmmnn <- function(object, ...) {
   structure(list(
     call = object$call, mode = object$mode, family = object$family,
     formula = object$formula, network = describe_network(object),
+    estimation = estimation_note(object),
+    sigma2_b_minibatch = if (!identical(unname(object$varcomp$sigma2_b_minibatch),
+                                        unname(object$varcomp$sigma2_b)))
+      object$varcomp$sigma2_b_minibatch,
     varcor = VarCorr(object), nobs = object$nobs, groups = group_summary(object),
     resid = stats::quantile(residuals(object, type = "pearson"), na.rm = TRUE),
     n_epochs = object$n_epochs, epochs_max = object$control$epochs,
@@ -407,13 +430,20 @@ summary.lmmnn <- function(object, ...) {
 print.summary.lmmnn <- function(x, digits = max(3, getOption("digits") - 3), ...) {
   cat("LMMNN fit (mode: ", x$mode, ", family: ", x$family$family, ")\n", sep = "")
   if (!is.null(x$formula)) cat("Formula:", deparse1(x$formula), "\n")
-  cat("Network:", x$network, "\n\n")
+  cat("Network:", x$network, "\n")
+  if (!is.null(x$estimation)) cat("Estimation:", x$estimation, "\n")
+  cat("\n")
   cat("Scaled residuals:\n")
   r <- x$resid
   names(r) <- c("Min", "1Q", "Median", "3Q", "Max")
   print(r, digits = digits)
   cat("\nRandom effects:\n")
   print(x$varcor, digits = digits)
+  if (length(x$sigma2_b_minibatch)) {
+    cat("Variances from training alone: ",
+        paste(names(x$sigma2_b_minibatch), format(x$sigma2_b_minibatch, digits = digits),
+              collapse = ", "), "\n", sep = "")
+  }
   cat("Number of obs: ", x$nobs, ", groups: ", x$groups, "\n\n", sep = "")
   cat("Training: ", x$n_epochs, " of ", x$epochs_max, " epochs; final loss ",
       format(x$loss, digits = digits), sep = "")

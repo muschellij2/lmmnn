@@ -56,10 +56,11 @@ fit
 #> LMMNN fit (mode: intercepts, family: gaussian)
 #> Formula: y ~ x1 + x2 + x3 + (1 | school) 
 #> Network: 3 -> 32 -> 16 -> 1 (relu) 
+#> Estimation: variances re-estimated by maximum likelihood on the full training data with f(X) fixed 
 #> Random effects:
 #>  Groups   Name        Variance Std.Dev.
-#>  school   (Intercept) 1.7655   1.329   
-#>  Residual             0.9822   0.991   
+#>  school   (Intercept) 2.2298   1.4932  
+#>  Residual             0.9974   0.9987  
 #> Number of obs: 4000, groups: school, 100
 #> Epochs: 60
 ```
@@ -70,15 +71,15 @@ like `lme4::ranef()`:
 
 ``` r
 head(ranef(fit)$school)
-#>       (Intercept)
-#> s001  1.798455923
-#> s002 -1.794885777
-#> s003  0.005905435
-#> s004  0.482874736
-#> s005  0.591832688
-#> s006 -0.496618049
+#>      (Intercept)
+#> s001  1.89251292
+#> s002 -1.70790438
+#> s003  0.08867208
+#> s004  0.56915581
+#> s005  0.67597915
+#> s006 -0.41854315
 cor(ranef(fit)$school[[1]], b[rownames(ranef(fit)$school)])
-#> [1] 0.9941731
+#> [1] 0.9941915
 ```
 
 `predict()` includes the random effects by default; `re.form = NA` gives the
@@ -89,7 +90,7 @@ network alone, and unseen levels get a random effect of 0:
 mse <- function(p) mean((p - test$y)^2)
 c(with_re = mse(predict(fit, test)), fixed_only = mse(predict(fit, test, re.form = NA)))
 #>    with_re fixed_only 
-#>   1.070127   3.335464
+#>   1.066894   3.363788
 plot(fit)
 ```
 
@@ -109,14 +110,17 @@ lme4::VarCorr(lmm)
 #>  Residual             1.1837
 c(lmmnn = mse(predict(fit, test)), lmer = mse(predict(lmm, test, allow.new.levels = TRUE)))
 #>    lmmnn     lmer 
-#> 1.070127 1.445827
+#> 1.066894 1.445827
 ```
 
 With `hidden_units = integer(0)` the network is linear and LMMNN fits the
 same model as a maximum-likelihood linear mixed model, so its estimates should
-be close to `lmer`'s, though not identical: the variance components are
-estimated from minibatches, and by default the last 10% of groups are held
-out of training for early stopping (`validation_split`).
+be close to `lmer`'s, though not identical: the network is trained on
+minibatches with 10% of the rows (drawn within schools) held out for early
+stopping (`validation_split`), and the variance components are then
+re-estimated by maximum likelihood on all rows with f(X) fixed. The
+minibatch estimates are kept in `lin$varcomp$sigma2_b_minibatch`; random-slope
+and spatial models have no refit and report the minibatch estimates.
 
 
 ``` r
@@ -128,10 +132,10 @@ ref <- lme4::lmer(y_lin ~ x1 + x2 + x3 + (1 | school), d, REML = FALSE)
 cbind(lmmnn = as.data.frame(VarCorr(lin))$vcov,
       lmer = as.data.frame(lme4::VarCorr(ref))$vcov)
 #>          lmmnn      lmer
-#> [1,] 2.2686958 2.2917445
-#> [2,] 0.9732203 0.9769362
+#> [1,] 2.2930318 2.2917445
+#> [2,] 0.9769886 0.9769362
 cor(ranef(lin)$school[[1]], lme4::ranef(ref)$school[[1]])
-#> [1] 0.999997
+#> [1] 0.9999998
 ```
 
 ## Random slopes (longitudinal data)
@@ -152,9 +156,9 @@ dl$y <- f_true(dl$x1, dl$x2, dl$x3) + B[dl$subject, 1] + B[dl$subject, 2] * dl$t
 fit_s <- lmmnn(y ~ x1 + x2 + x3 + (1 + t | subject), dl, seed = 1, control = ctl)
 VarCorr(fit_s)
 #>  Groups   Name        Variance Std.Dev. Corr
-#>  subject  (Intercept) 0.86437  0.92971      
-#>           t           0.44255  0.66525  0.27
-#>  Residual             0.26043  0.51032
+#>  subject  (Intercept) 0.90473  0.95117      
+#>           t           0.34045  0.58348  0.25
+#>  Residual             0.26007  0.50997
 lme4::VarCorr(lme4::lmer(y ~ x1 + x2 + x3 + (1 + t | subject), dl))
 #>  Groups   Name        Std.Dev. Corr 
 #>  subject  (Intercept) 0.92778       
@@ -181,9 +185,9 @@ ds$y <- f_true(ds$x1, ds$x2, ds$x3) + bs[li] + rnorm(n, sd = 0.5)
 fit_sp <- lmmnn(y ~ x1 + x2 + x3 + gp(lon, lat), ds, seed = 1, control = ctl)
 VarCorr(fit_sp)
 #>  Groups       Name   Variance Std.Dev.
-#>  gp(lon, lat) sigma2 1.05463  1.02695 
-#>  Residual            0.25208  0.50207 
-#> Length-scale: 1.1241  (squared: 1.2635 )
+#>  gp(lon, lat) sigma2 1.10860  1.05290 
+#>  Residual            0.25007  0.50007 
+#> Length-scale: 1.2664  (squared: 1.6039 )
 re <- ranef(fit_sp)$gp
 plot(bs[match(re$lon, locs[, 1])], re$b, xlab = "true effect", ylab = "BLUP")
 abline(0, 1)
@@ -204,9 +208,10 @@ points(locs, pch = 20, cex = 0.6)
 
 ![plot of chunk spatial](figures/spatial-2.png)
 
-## Binary outcomes (GLMM)
+## Binary and count outcomes (GLMM)
 
-`family = binomial()` fits a logistic LMMNN; `predict()` returns
+`family = binomial()` fits a logistic LMMNN (and `family = poisson()` a
+Poisson one, whose `predict()` gives expected counts); `predict()` returns
 $P(y = 1)$ (or the logit with `type = "link"`). The loss uses the Laplace
 approximation, as `lme4::glmer` does. After training, the variance components
 are re-estimated on the full training data with f(X) held fixed
@@ -227,14 +232,14 @@ fit_g <- lmmnn(y ~ x1 + x2 + x3 + (1 | cluster), dg[1:4000, ], family = binomial
                seed = 1, control = ctl)
 VarCorr(fit_g)
 #>  Groups  Name        Variance Std.Dev.
-#>  cluster (Intercept) 1.2628   1.1237
+#>  cluster (Intercept) 1.2211   1.105
 fit_g$varcomp$sigma2_b_minibatch
 #>  cluster 
-#> 1.097489
+#> 1.079142
 p <- predict(fit_g, dg[4001:n, ])
 summary(p)
 #>    Min. 1st Qu.  Median    Mean 3rd Qu.    Max. 
-#> 0.01833 0.28970 0.50635 0.50295 0.72191 0.94891
+#> 0.02322 0.29227 0.50595 0.50158 0.71182 0.94522
 glmm <- lme4::glmer(y ~ x1 + x2 + x3 + (1 | cluster), dg[1:4000, ], family = binomial())
 lme4::VarCorr(glmm)
 #>  Groups  Name        Std.Dev.
@@ -254,11 +259,11 @@ fit_gc <- lmmnn(y2 ~ x1 + x2 + x3 + (1 | cluster) + (1 | region), dg[1:4000, ],
                 family = binomial(), seed = 1, control = ctl)
 VarCorr(fit_gc)
 #>  Groups  Name        Variance Std.Dev.
-#>  cluster (Intercept) 1.23788  1.11260 
-#>  region  (Intercept) 0.49614  0.70437
+#>  cluster (Intercept) 1.25223  1.11903 
+#>  region  (Intercept) 0.49299  0.70213
 fit_gc$varcomp$sigma2_b_minibatch
 #>   cluster    region 
-#> 1.0453010 0.7048774
+#> 1.1396445 0.3996321
 glmm_c <- lme4::glmer(y2 ~ x1 + x2 + x3 + (1 | cluster) + (1 | region), dg[1:4000, ],
                       family = binomial())
 lme4::VarCorr(glmm_c)
@@ -292,7 +297,7 @@ build.
 ``` r
 fit$python
 #> $ref
-#> [1] "3947c27069216c82c23f83f05eb39981b36b9352"
+#> [1] "8cd654e34b4ad7799657d96c1ca779ca304d00a8"
 #> 
 #> $lmmnn
 #> [1] "0.1.0"

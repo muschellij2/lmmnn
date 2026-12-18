@@ -16,18 +16,40 @@
 #' @param patience Early-stopping patience (epochs); `NULL` disables early
 #'   stopping.
 #' @param learning_rate Adam learning rate.
-#' @param validation_split Fraction of the training data used for validation
-#'   (early stopping). Note: the Python estimator sorts the data by group so
-#'   that minibatches hold whole clusters; the validation set is therefore the
-#'   *last groups* in that order, not a random subsample.
+#' @param validation_split Fraction of the training rows held out to monitor
+#'   early stopping (see `validation_strategy`). The rows used are returned by
+#'   [lmmnn_diagnostics()].
+#' @param validation_strategy How the validation rows are chosen, among the
+#'   levels of the first grouping factor (locations in spatial models):
+#'   `"within_groups"` (default) draws rows at random within groups, keeping
+#'   at least one training row in every group, so the network is judged on
+#'   groups it has seen; `"whole_groups"` holds out complete, randomly chosen
+#'   groups, which assesses prediction for new groups (its validation loss can
+#'   stop improving early, so with `restore_best_weights` the network may be
+#'   undertrained). Either way, the variance refit and the random effects use
+#'   all rows, validation rows included.
+#' @param restore_best_weights Logical; with early stopping, keep the weights
+#'   (network and variance components) from the epoch with the lowest
+#'   monitored loss rather than from the last epoch.
 #' @param max_n_blup In spatial mode, the BLUP uses a random subsample of at
 #'   most this many training rows (it needs a dense n x n solve).
-#' @param refit_variances Logical; binomial models only. After training, re-estimate the variance components on the
-#'   full training data with f(X) held fixed, by maximising the Laplace
-#'   likelihood (as `lme4::glmer` does with f(X) as an offset), and predict the
-#'   random effects with them. The estimates from the minibatch loss alone,
-#'   which can differ noticeably from the full-data estimates, are kept in
-#'   `fit$varcomp$sigma2_b_minibatch`.
+#' @param refit_variances Logical; random-intercept models (gaussian and GLMM)
+#'   only. After training, re-estimate the variance components on the full
+#'   training data with f(X) held fixed, and predict the random effects with
+#'   them: by maximum likelihood for gaussian models (as
+#'   `lme4::lmer(REML = FALSE)` with f(X) as an offset), by the Laplace
+#'   likelihood for GLMMs (as `lme4::glmer`). The variances learnt by SGD on
+#'   minibatches are biased, in a direction that depends on the data and the
+#'   batching (in the Python library's simulations, upward for gaussian and
+#'   Poisson responses and slightly downward for binomial ones), and usually
+#'   have not converged when training stops; they are kept in
+#'   `fit$varcomp$sigma2_b_minibatch` and `fit$varcomp$sigma2_e_minibatch`,
+#'   but read the refit values ([VarCorr()][VarCorr.lmmnn]). Random-slope and
+#'   spatial models have no refit: their variance components are always the
+#'   SGD (minibatch) estimates, and this setting has no effect.
+#' @param variance_tol With `refit_variances = FALSE`, warn when an SGD
+#'   variance differs from the full-data estimate by more than this relative
+#'   amount.
 #' @param verbose Keras verbosity (0, 1 or 2).
 #' @param standardize Logical; centre and scale numeric fixed-effect columns
 #'   (the scaling is stored and re-applied by `predict()`).
@@ -42,15 +64,20 @@
 lmmnn_control <- function(hidden_units = c(100L, 50L, 25L, 12L), dropout = NULL,
                           activation = "relu", batch_size = 100L, epochs = 100L,
                           patience = 10L, learning_rate = 1e-3,
-                          validation_split = 0.1, max_n_blup = 10000L,
-                          refit_variances = TRUE, verbose = 0L, standardize = TRUE, center_y = TRUE) {
+                          validation_split = 0.1,
+                          validation_strategy = c("within_groups", "whole_groups"),
+                          restore_best_weights = TRUE, max_n_blup = 10000L,
+                          refit_variances = TRUE, variance_tol = 0.2, verbose = 0L,
+                          standardize = TRUE, center_y = TRUE) {
+  validation_strategy <- match.arg(validation_strategy)
   stopifnot(
     is.numeric(hidden_units) || length(hidden_units) == 0,
     all(hidden_units >= 1),
     is.null(dropout) || (is.numeric(dropout) && all(dropout >= 0 & dropout < 1)),
     is.character(activation), length(activation) == 1,
     is.null(patience) || (length(patience) == 1 && patience >= 0),
-    length(validation_split) == 1, validation_split >= 0, validation_split < 1
+    length(validation_split) == 1, validation_split >= 0, validation_split < 1,
+    length(variance_tol) == 1, is.numeric(variance_tol), variance_tol > 0
   )
   structure(list(
     hidden_units = as.integer(hidden_units),
@@ -61,8 +88,11 @@ lmmnn_control <- function(hidden_units = c(100L, 50L, 25L, 12L), dropout = NULL,
     patience = if (is.null(patience)) NULL else as.integer(patience),
     learning_rate = as.numeric(learning_rate),
     validation_split = as.numeric(validation_split),
+    validation_strategy = validation_strategy,
+    restore_best_weights = isTRUE(restore_best_weights),
     max_n_blup = as.integer(max_n_blup),
     refit_variances = isTRUE(refit_variances),
+    variance_tol = as.numeric(variance_tol),
     verbose = as.integer(verbose),
     standardize = isTRUE(standardize),
     center_y = isTRUE(center_y)
@@ -77,9 +107,26 @@ lmmnn_control <- function(hidden_units = c(100L, 50L, 25L, 12L), dropout = NULL,
 #' weights of \eqn{f} and the variance components are trained jointly by
 #' minimising the mixed-model negative log-likelihood on minibatches, and the
 #' random effects are then predicted (Simchoni and Rosset, 2023): by their BLUP
-#' in Gaussian models; in binomial models by their conditional modes
-#' (as `lme4::ranef()` gives for `glmer`). The computation is done by the Python `lmmnn` library through
-#' reticulate.
+#' in Gaussian models; in binomial and Poisson models by their conditional
+#' modes (as `lme4::ranef()` gives for `glmer`). The computation is done by
+#' the Python `lmmnn` library through reticulate.
+#'
+#' @section Variance components:
+#' In random-intercept models (gaussian and GLMM), the variance components
+#' are re-estimated after training on the full data with f(X) held fixed
+#' (`refit_variances` in [lmmnn_control()]), and the random effects are
+#' predicted with these. The variances learnt by SGD on minibatches are
+#' biased, because the summed minibatch losses are not the full-data
+#' likelihood; they are kept in `fit$varcomp$sigma2_b_minibatch` (and
+#' `sigma2_e_minibatch`) but [VarCorr()][VarCorr.lmmnn] reports the refit.
+#' **Random-slope and spatial models have no refit yet**: their variance
+#' components, correlations and kernel parameters are the minibatch
+#' estimates. Early stopping keeps the weights of the best epoch
+#' (`restore_best_weights`). The Python library warns (re-raised as R
+#' warnings) when an SGD variance reaches its lower bound, when a solver does
+#' not converge, and, with `refit_variances = FALSE`, when the SGD variances
+#' are far from the full-data estimates; [lmmnn_diagnostics()] has the
+#' details.
 #'
 #' The random-effect structure is given in `lme4` syntax; see
 #' [parse_lmmnn_formula()] for what is supported:
@@ -88,8 +135,8 @@ lmmnn_control <- function(hidden_units = c(100L, 50L, 25L, 12L), dropout = NULL,
 #'   random intercept and slopes on raw powers of `time` (`||` for
 #'   uncorrelated random coefficients);
 #' * `y ~ x1 + gp(lon, lat)`: spatial Gaussian-process random effect;
-#' * `family = binomial()` with `(1 | cluster)` or crossed
-#'   `(1 | g1) + (1 | g2)`: logistic GLMM.
+#' * `family = binomial()` or `family = poisson()` with `(1 | cluster)` or
+#'   crossed `(1 | g1) + (1 | g2)`: logistic or Poisson GLMM.
 #'
 #' The fixed-effect part is turned into a matrix with [stats::model.matrix()]
 #' (factors get treatment contrasts) without the intercept column, since
@@ -112,8 +159,8 @@ lmmnn_control <- function(hidden_units = c(100L, 50L, 25L, 12L), dropout = NULL,
 #'
 #' @param formula A two-sided `lme4`-style formula (see Details).
 #' @param data A data frame.
-#' @param family `gaussian()` (default) or `binomial()` (logit link, mode
-#'   `"glmm"`).
+#' @param family `gaussian()` (default), `binomial()` (logit link) or
+#'   `poisson()` (log link); the latter two fit a GLMM (mode `"glmm"`).
 #' @param seed Integer seed passed to `random_state`, or `NULL`.
 #' @param control Training settings, see [lmmnn_control()].
 #' @param na.action How to handle missing values, see [stats::na.action()].
@@ -212,17 +259,18 @@ lmmnn <- function(formula, data = NULL, family = stats::gaussian(), seed = NULL,
 #'
 #' Matrix interface to the same model as [lmmnn()]. The mode is inferred from
 #' the arguments: `coords` gives `"spatial"`, `time` gives `"slopes"`,
-#' `family = binomial()` gives `"glmm"`, otherwise `"intercepts"`.
+#' `family = binomial()` or `poisson()` gives `"glmm"`, otherwise
+#' `"intercepts"`.
 #'
 #' @param x Numeric matrix (or data frame of numeric columns) of fixed-effect
 #'   features, n x p (p may be 0).
-#' @param y Response: numeric, or 0/1 / logical / two-level factor for
-#'   `binomial()`.
+#' @param y Response: numeric; 0/1, logical or a two-level factor for
+#'   `binomial()`; non-negative whole numbers for `poisson()`.
 #' @param groups Grouping labels: a vector, or a data frame / matrix with one
 #'   column per (crossed) grouping factor.
 #' @param time Numeric vector of times (slopes mode).
 #' @param coords Numeric n x 2 matrix of locations (spatial mode).
-#' @param family `gaussian()` or `binomial()`.
+#' @param family `gaussian()`, `binomial()` or `poisson()`.
 #' @param slope_degree Highest power of `time` with a random coefficient.
 #' @param estimate_cors `TRUE` (estimate all correlations between the random
 #'   coefficients), `FALSE` (none), or a character vector of index pairs as
@@ -254,12 +302,16 @@ lmmnn_fit <- function(x, y, groups = NULL, time = NULL, coords = NULL,
 
   if (!is.null(coords)) {
     if (!is.null(groups)) stop("Spatial (`coords`) and grouping (`groups`) random effects cannot be combined.", call. = FALSE)
-    if (family$family == "binomial") stop("Spatial random effects are not supported with family = binomial().", call. = FALSE)
+    if (family$family != "gaussian") {
+      stop("Spatial random effects are not supported with family = ", family$family, "().", call. = FALSE)
+    }
     mode <- "spatial"
   } else if (!is.null(time)) {
     mode <- "slopes"
-    if (family$family == "binomial") stop("Random slopes are not supported with family = binomial().", call. = FALSE)
-  } else if (family$family == "binomial") {
+    if (family$family != "gaussian") {
+      stop("Random slopes are not supported with family = ", family$family, "().", call. = FALSE)
+    }
+  } else if (family$family != "gaussian") {
     mode <- "glmm"
   } else {
     mode <- "intercepts"
@@ -362,7 +414,8 @@ lmmnn_engine <- function(X, y, mode, groups, levels, time, coords, slope_degree,
   check_python()
   n <- nrow(X)
   y_raw <- y
-  y <- if (family$family == "binomial") binary_response(y) else as.numeric(y)
+  y <- switch(family$family, binomial = binary_response(y), poisson = count_response(y),
+              as.numeric(y))
   if (anyNA(y)) stop("Missing values in the response.", call. = FALSE)
   y_center <- if (family$family == "gaussian" && control$center_y) mean(y) else 0
 
@@ -370,6 +423,7 @@ lmmnn_engine <- function(X, y, mode, groups, levels, time, coords, slope_degree,
   if (!is.null(dropout)) dropout <- if (length(dropout) == 1) dropout else as.list(dropout)
   est <- .lmmnn_py$LMMNN(
     mode = mode,
+    family = if (family$family == "poisson") "poisson" else "binomial",
     hidden_units = do.call(reticulate::tuple, as.list(control$hidden_units)),
     dropout = dropout,
     activation = control$activation,
@@ -380,8 +434,11 @@ lmmnn_engine <- function(X, y, mode, groups, levels, time, coords, slope_degree,
     patience = control$patience,
     learning_rate = control$learning_rate,
     validation_split = control$validation_split,
+    validation_strategy = control_value(control, "validation_strategy", "within_groups"),
+    restore_best_weights = control_value(control, "restore_best_weights", TRUE),
     max_n_blup = control$max_n_blup,
     refit_variances = !isFALSE(control$refit_variances),
+    variance_tol = control_value(control, "variance_tol", 0.2),
     random_state = if (is.null(seed)) NULL else as.integer(seed),
     verbose = control$verbose
   )
@@ -390,7 +447,7 @@ lmmnn_engine <- function(X, y, mode, groups, levels, time, coords, slope_degree,
   if (!is.null(groups)) args$groups <- reticulate::r_to_py(groups)
   if (!is.null(time)) args$time <- np$asarray(as.numeric(time))
   if (!is.null(coords)) args$coords <- np$asarray(unname(coords))
-  do.call(est$fit, args)
+  with_python_warnings(do.call(est$fit, args))
 
   # --- variance components
   sigma2_e <- py_none_or(est$sigma2_e_, as.numeric)
@@ -409,7 +466,9 @@ lmmnn_engine <- function(X, y, mode, groups, levels, time, coords, slope_degree,
   }
   sb_mb <- unlist(pyr(est$sigma2_b_minibatch_))
   if (mode == "slopes" && length(sb_mb)) names(sb_mb) <- re_names
-  varcomp <- list(sigma2_e = sigma2_e, sigma2_b = sb, sigma2_b_minibatch = sb_mb,
+  varcomp <- list(sigma2_e = sigma2_e, sigma2_b = sb,
+                  sigma2_e_minibatch = py_none_or(est$sigma2_e_minibatch_, as.numeric),
+                  sigma2_b_minibatch = sb_mb,
                   rho = if (length(rho)) rho else NULL, spatial = spatial)
 
   # --- random effects, keyed by original level labels
@@ -437,6 +496,7 @@ lmmnn_engine <- function(X, y, mode, groups, levels, time, coords, slope_degree,
     levels = levels,
     history = hist,
     n_epochs = as.integer(pyr(est$n_epochs_)),
+    diagnostics = extract_diagnostics(est, mode, sb, rho),
     weights_raw = if (keep_weights) keras_to_raw(fixed_model) else NULL,
     python = list(ref = .lmmnn_python_ref,
                   lmmnn = tryCatch(pyr(.lmmnn_py$`__version__`), error = function(e) NA),
@@ -450,6 +510,89 @@ lmmnn_engine <- function(X, y, mode, groups, levels, time, coords, slope_degree,
   obj$linear.predictors <- eta
   obj$fitted.values <- family$linkinv(eta)
   obj
+}
+
+# A setting of a control object, with a default for objects made by older
+# versions of the package (e.g. a re-loaded fit's control).
+control_value <- function(control, name, default) {
+  if (is.null(control[[name]])) default else control[[name]]
+}
+
+# Run a Python call, re-raising its RuntimeWarnings as R warnings: those of
+# the Python lmmnn library (variance at its lower bound, solver not converged,
+# SGD/refit gap). Their stacklevel points past lmmnn's own frames to the
+# caller, here reticulate (filename "sys"), so they are not filtered by file.
+# Other Python warnings (e.g. Keras deprecations) are shown as before.
+with_python_warnings <- function(expr) {
+  pywarn <- reticulate::import("warnings", convert = FALSE)
+  builtins <- reticulate::import_builtins(convert = FALSE)
+  ctx <- pywarn$catch_warnings(record = TRUE)
+  log <- ctx$`__enter__`()
+  exited <- FALSE
+  on.exit(if (!exited) ctx$`__exit__`(NULL, NULL, NULL), add = TRUE)
+  pywarn$simplefilter("always", category = builtins$RuntimeWarning)
+  res <- force(expr)
+  ctx$`__exit__`(NULL, NULL, NULL)
+  exited <- TRUE
+  for (w in reticulate::iterate(log)) {
+    if (pyr(builtins$issubclass(w$category, builtins$RuntimeWarning))) {
+      warning(pyr(builtins$str(w$message)), call. = FALSE)
+    } else {
+      pywarn$showwarning(w$message, w$category, w$filename, w$lineno)
+    }
+  }
+  res
+}
+
+# Training and solver diagnostics, converted to R types: 1-based row
+# positions, named vectors, a data frame of the per-epoch variances.
+extract_diagnostics <- function(est, mode, sigma2_b, rho) {
+  attr_or_null <- function(name) {
+    if (pyr(reticulate::py_has_attr(est, name))) reticulate::py_get_attr(est, name) else NULL
+  }
+  num_or_null <- function(name) {
+    v <- attr_or_null(name)
+    if (is.null(v)) NULL else py_none_or(v, as.numeric)
+  }
+  named_vec <- function(name, f) {
+    v <- attr_or_null(name)
+    if (is.null(v)) return(NULL)
+    v <- pyr(v)
+    if (!length(v)) return(NULL)
+    vapply(v, f, f(v[[1]]))
+  }
+  vidx <- attr_or_null("validation_index_")
+  vidx <- if (is.null(vidx)) integer() else as.integer(pyr(vidx)) + 1L
+
+  # per-epoch SGD variances, columns named as in VarCorr()
+  vh <- attr_or_null("variance_history_")
+  if (!is.null(vh)) {
+    vh <- pyr(vh$reset_index())
+    vh <- as.data.frame(lapply(vh, as.numeric), check.names = FALSE)
+    nms <- names(vh)
+    b_names <- if (mode == "spatial") c("sigma2", "lengthscale2") else names(sigma2_b)
+    for (k in seq_along(b_names)) nms[nms == paste0("sigma2_b", k - 1)] <- b_names[k]
+    for (k in seq_along(rho)) nms[nms == paste0("rho", k - 1)] <- paste0("rho_", names(rho)[k])
+    nms[nms == "sigma2_e"] <- "Residual"
+    names(vh) <- nms
+    vh$epoch <- as.integer(vh$epoch)
+  }
+
+  solver_info <- attr_or_null("solver_info_")
+  list(
+    best_epoch = { b <- num_or_null("best_epoch_"); if (is.null(b)) NULL else as.integer(b) },
+    validation_index = vidx,
+    variance_history = vh,
+    variance_gap = rename_residual(named_vec("variance_gap_", as.numeric)),
+    laplace_max_step = num_or_null("laplace_max_step_"),
+    converged = named_vec("converged_", isTRUE),
+    solver_info = if (is.null(solver_info)) NULL else pyr(solver_info)
+  )
+}
+
+rename_residual <- function(v) {
+  if (length(v)) names(v)[names(v) == "residual"] <- "Residual"
+  v
 }
 
 extract_ranef <- function(est, mode, groups, levels, re_names, spatial) {

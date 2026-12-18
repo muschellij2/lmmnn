@@ -20,8 +20,8 @@ lmmnn(
 
 \item{data}{A data frame.}
 
-\item{family}{\code{gaussian()} (default) or \code{binomial()} (logit link, mode
-\code{"glmm"}).}
+\item{family}{\code{gaussian()} (default), \code{binomial()} (logit link) or
+\code{poisson()} (log link); the latter two fit a GLMM (mode \code{"glmm"}).}
 
 \item{seed}{Integer seed passed to \code{random_state}, or \code{NULL}.}
 
@@ -47,11 +47,28 @@ are random effects and \eqn{\varepsilon \sim N(0, \sigma^2_e I)}. The
 weights of \eqn{f} and the variance components are trained jointly by
 minimising the mixed-model negative log-likelihood on minibatches, and the
 random effects are then predicted (Simchoni and Rosset, 2023): by their BLUP
-in Gaussian models; in binomial models by their conditional modes
-(as \code{lme4::ranef()} gives for \code{glmer}). The computation is done by the Python \code{lmmnn} library through
-reticulate.
+in Gaussian models; in binomial and Poisson models by their conditional
+modes (as \code{lme4::ranef()} gives for \code{glmer}). The computation is done by
+the Python \code{lmmnn} library through reticulate.
 }
-\details{
+\section{Variance components}{
+
+In random-intercept models (gaussian and GLMM), the variance components
+are re-estimated after training on the full data with f(X) held fixed
+(\code{refit_variances} in \code{\link[=lmmnn_control]{lmmnn_control()}}), and the random effects are
+predicted with these. The variances learnt by SGD on minibatches are
+biased, because the summed minibatch losses are not the full-data
+likelihood; they are kept in \code{fit$varcomp$sigma2_b_minibatch} (and
+\code{sigma2_e_minibatch}) but \link[=VarCorr.lmmnn]{VarCorr()} reports the refit.
+\strong{Random-slope and spatial models have no refit yet}: their variance
+components, correlations and kernel parameters are the minibatch
+estimates. Early stopping keeps the weights of the best epoch
+(\code{restore_best_weights}). The Python library warns (re-raised as R
+warnings) when an SGD variance reaches its lower bound, when a solver does
+not converge, and, with \code{refit_variances = FALSE}, when the SGD variances
+are far from the full-data estimates; \code{\link[=lmmnn_diagnostics]{lmmnn_diagnostics()}} has the
+details.
+
 The random-effect structure is given in \code{lme4} syntax; see
 \code{\link[=parse_lmmnn_formula]{parse_lmmnn_formula()}} for what is supported:
 \itemize{
@@ -60,8 +77,8 @@ The random-effect structure is given in \code{lme4} syntax; see
 random intercept and slopes on raw powers of \code{time} (\code{||} for
 uncorrelated random coefficients);
 \item \code{y ~ x1 + gp(lon, lat)}: spatial Gaussian-process random effect;
-\item \code{family = binomial()} with \code{(1 | cluster)} or crossed
-\code{(1 | g1) + (1 | g2)}: logistic GLMM.
+\item \code{family = binomial()} or \code{family = poisson()} with \code{(1 | cluster)} or
+crossed \code{(1 | g1) + (1 | g2)}: logistic or Poisson GLMM.
 }
 
 The fixed-effect part is turned into a matrix with \code{\link[stats:model.matrix]{stats::model.matrix()}}
@@ -70,6 +87,7 @@ f(X) has its own bias. Numeric columns are standardised (see
 \code{\link[=lmmnn_control]{lmmnn_control()}}). Grouping variables are passed to Python as character,
 and random effects are reported by their original level labels.
 }
+
 \section{Reproducibility}{
 
 \code{seed} is passed to the Python estimator's \code{random_state}, which seeds

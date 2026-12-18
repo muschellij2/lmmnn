@@ -51,6 +51,11 @@ test_that("binomial family gives glmm", {
   expect_equal(parse_lmmnn_formula(y ~ x + (1 | a/b), binomial())$mode, "glmm")
 })
 
+test_that("poisson family gives glmm", {
+  expect_equal(parse_lmmnn_formula(y ~ x + (1 | g), poisson())$mode, "glmm")
+  expect_equal(parse_lmmnn_formula(y ~ x + (1 | g) + (1 | h), "poisson")$mode, "glmm")
+})
+
 test_that("unsupported combinations error clearly", {
   expect_error(parse_lmmnn_formula(y ~ x + (1 | g) + gp(a, b)), "spatial gp\\(\\) term with grouping")
   expect_error(parse_lmmnn_formula(y ~ x + (1 + t | s), binomial()), "not supported with family = binomial")
@@ -61,7 +66,10 @@ test_that("unsupported combinations error clearly", {
   expect_error(parse_lmmnn_formula(y ~ x + (1 | g) + (1 | g)), "more than one")
   expect_error(parse_lmmnn_formula(y ~ x), "no random effects")
   expect_error(parse_lmmnn_formula(~ x + (1 | g)), "response")
-  expect_error(parse_lmmnn_formula(y ~ x + (1 | g), poisson()), "Only gaussian")
+  expect_error(parse_lmmnn_formula(y ~ x + (1 | g), poisson("identity")), "Only gaussian")
+  expect_error(parse_lmmnn_formula(y ~ x + (1 | g), Gamma()), "Only gaussian")
+  expect_error(parse_lmmnn_formula(y ~ x + (1 + t | s), poisson()), "not supported with family = poisson")
+  expect_error(parse_lmmnn_formula(y ~ x + gp(a, b), poisson()), "not supported with family = poisson")
   expect_error(parse_lmmnn_formula(y ~ x + (1 | g), binomial("probit")), "Only gaussian")
   expect_error(parse_lmmnn_formula(y ~ x + gp(a)), "two or more")
 })

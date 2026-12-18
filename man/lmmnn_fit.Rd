@@ -22,8 +22,8 @@ lmmnn_fit(
 \item{x}{Numeric matrix (or data frame of numeric columns) of fixed-effect
 features, n x p (p may be 0).}
 
-\item{y}{Response: numeric, or 0/1 / logical / two-level factor for
-\code{binomial()}.}
+\item{y}{Response: numeric; 0/1, logical or a two-level factor for
+\code{binomial()}; non-negative whole numbers for \code{poisson()}.}
 
 \item{groups}{Grouping labels: a vector, or a data frame / matrix with one
 column per (crossed) grouping factor.}
@@ -32,7 +32,7 @@ column per (crossed) grouping factor.}
 
 \item{coords}{Numeric n x 2 matrix of locations (spatial mode).}
 
-\item{family}{\code{gaussian()} or \code{binomial()}.}
+\item{family}{\code{gaussian()}, \code{binomial()} or \code{poisson()}.}
 
 \item{slope_degree}{Highest power of \code{time} with a random coefficient.}
 
@@ -55,7 +55,8 @@ to \code{\link[=predict.lmmnn]{predict.lmmnn()}}.
 \description{
 Matrix interface to the same model as \code{\link[=lmmnn]{lmmnn()}}. The mode is inferred from
 the arguments: \code{coords} gives \code{"spatial"}, \code{time} gives \code{"slopes"},
-\code{family = binomial()} gives \code{"glmm"}, otherwise \code{"intercepts"}.
+\code{family = binomial()} or \code{poisson()} gives \code{"glmm"}, otherwise
+\code{"intercepts"}.
 }
 \examples{
 \dontrun{

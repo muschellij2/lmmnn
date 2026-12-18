@@ -518,30 +518,40 @@ control_value <- function(control, name, default) {
   if (is.null(control[[name]])) default else control[[name]]
 }
 
-# Run a Python call, re-raising its RuntimeWarnings as R warnings: those of
-# the Python lmmnn library (variance at its lower bound, solver not converged,
-# SGD/refit gap). Their stacklevel points past lmmnn's own frames to the
-# caller, here reticulate (filename "sys"), so they are not filtered by file.
-# Other Python warnings (e.g. Keras deprecations) are shown as before.
+# Run a Python call, re-raising the Python lmmnn library's warnings (variance
+# at its lower bound, solver not converged, SGD/refit gap) as R warnings.
+# pylmmnn gives them their own class, lmmnn.LMMNNWarning (a RuntimeWarning);
+# older versions raise plain RuntimeWarnings, which cannot be told apart from
+# other libraries' by file (their stacklevel points at the caller), so there
+# every RuntimeWarning is re-raised. Other Python warnings (e.g. Keras
+# deprecations) are shown as before.
 with_python_warnings <- function(expr) {
   pywarn <- reticulate::import("warnings", convert = FALSE)
   builtins <- reticulate::import_builtins(convert = FALSE)
+  cls <- lmmnn_warning_class()
   ctx <- pywarn$catch_warnings(record = TRUE)
   log <- ctx$`__enter__`()
   exited <- FALSE
   on.exit(if (!exited) ctx$`__exit__`(NULL, NULL, NULL), add = TRUE)
-  pywarn$simplefilter("always", category = builtins$RuntimeWarning)
+  pywarn$simplefilter("always", category = cls)
   res <- force(expr)
   ctx$`__exit__`(NULL, NULL, NULL)
   exited <- TRUE
   for (w in reticulate::iterate(log)) {
-    if (pyr(builtins$issubclass(w$category, builtins$RuntimeWarning))) {
+    if (pyr(builtins$issubclass(w$category, cls))) {
       warning(pyr(builtins$str(w$message)), call. = FALSE)
     } else {
       pywarn$showwarning(w$message, w$category, w$filename, w$lineno)
     }
   }
   res
+}
+
+lmmnn_warning_class <- function() {
+  if (pyr(reticulate::py_has_attr(.lmmnn_py, "LMMNNWarning"))) {
+    return(.lmmnn_py$LMMNNWarning)
+  }
+  reticulate::import_builtins(convert = FALSE)$RuntimeWarning
 }
 
 # Training and solver diagnostics, converted to R types: 1-based row

@@ -10,7 +10,7 @@ parse_lmmnn_formula(formula, family = stats::gaussian())
 \item{formula}{A two-sided formula.}
 
 \item{family}{A \code{\link[stats:family]{stats::family()}} object (or function / name): \code{gaussian}
-or \code{binomial} (logit link).}
+(identity link), \code{binomial} (logit link) or \code{poisson} (log link).}
 }
 \value{
 A list of class \code{"lmmnn_formula"} with elements \code{mode}, \code{fixed}
@@ -32,9 +32,9 @@ intercept and random coefficients on the \emph{raw} powers \eqn{t, t^2, \ldots}
 (\code{"slopes"}). \code{|} estimates all correlations between the random
 coefficients, \code{||} fixes them at zero.
 \item \code{+ gp(lon, lat)}: spatial Gaussian-process random effect (\code{"spatial"}).
-\item \code{family = binomial()} with \code{(1 | g)} or crossed \code{(1 | g1) + (1 | g2)}:
-logistic GLMM (\code{"glmm"}), fitted with the Laplace approximation, as
-\code{lme4::glmer} does.
+\item \code{family = binomial()} or \code{poisson()} with \code{(1 | g)} or crossed
+\code{(1 | g1) + (1 | g2)}: logistic or Poisson GLMM (\code{"glmm"}), fitted with
+the Laplace approximation, as \code{lme4::glmer} does.
 }
 }
 \examples{

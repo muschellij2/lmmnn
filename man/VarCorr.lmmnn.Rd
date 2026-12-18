@@ -11,7 +11,14 @@
 
 \item{sigma}{Unused (for compatibility with the generic).}
 
-\item{...}{Unused.}
+\item{...}{Unused.
+The variances reported are the full-data re-estimates with f(X) fixed for
+random-intercept models (unless \code{refit_variances = FALSE} in
+\code{\link[=lmmnn_control]{lmmnn_control()}}), and the SGD (minibatch) estimates for random-slope and
+spatial models, which have no refit. The minibatch estimates of
+random-intercept models are in \code{x$varcomp$sigma2_b_minibatch} (and
+\code{sigma2_e_minibatch}); they are biased and should not be preferred to the
+refit values.}
 }
 \value{
 An object of class \code{"VarCorr.lmmnn"}; \code{as.data.frame()} gives a

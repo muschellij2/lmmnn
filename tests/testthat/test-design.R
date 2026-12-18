@@ -46,6 +46,28 @@ test_that("control coerces integers for Keras", {
   expect_equal(lmmnn_control(hidden_units = integer(0))$hidden_units, integer(0))
 })
 
+test_that("count responses", {
+  expect_equal(lmmnn:::count_response(c(0L, 3L, 1L)), c(0, 3, 1))
+  expect_error(lmmnn:::count_response(c(0, 1.5)), "non-negative whole-number")
+  expect_error(lmmnn:::count_response(c(0, -1)), "non-negative whole-number")
+  expect_error(lmmnn:::count_response(factor(c("a", "b"))), "numeric count")
+  expect_error(lmmnn_fit(matrix(1:4), c(0, 1.5, 2, 1), groups = c(1, 1, 2, 2), family = poisson()),
+               "whole-number")
+})
+
+test_that("control: validation strategy, restored weights, variance tolerance", {
+  ctl <- lmmnn_control()
+  expect_equal(ctl$validation_strategy, "within_groups")
+  expect_true(ctl$restore_best_weights)
+  expect_equal(ctl$variance_tol, 0.2)
+  expect_equal(lmmnn_control(validation_strategy = "whole")$validation_strategy, "whole_groups")
+  expect_error(lmmnn_control(validation_strategy = "last_rows"), "should be one of")
+  expect_false(lmmnn_control(restore_best_weights = FALSE)$restore_best_weights)
+  expect_error(lmmnn_control(variance_tol = 0))
+  # control objects from before these settings existed still give the defaults
+  expect_equal(lmmnn:::control_value(list(), "validation_strategy", "within_groups"), "within_groups")
+})
+
 test_that("lmmnn_available() does not start Python by default", {
   withr::local_envvar(LMMNN_TEST_PYTHON = "false")
   if (!reticulate::py_available(initialize = FALSE)) {
@@ -103,6 +125,25 @@ test_that("glmm estimation note describes the Laplace fit and the refit", {
   obj$control$refit_variances <- FALSE
   expect_equal(estimation_note(obj), "Laplace approximation; random effects are conditional modes")
   expect_null(estimation_note(list(mode = "intercepts")))
+  obj <- list(mode = "intercepts", control = list(refit_variances = TRUE),
+              varcomp = list(sigma2_b = c(g = 1), sigma2_e = 1, sigma2_e_minibatch = 1.2))
+  expect_match(estimation_note(obj), "re-estimated by maximum likelihood")
+  obj$control$refit_variances <- FALSE
+  expect_null(estimation_note(obj))
+  expect_match(estimation_note(list(mode = "slopes")), "minibatch \\(SGD\\) estimates")
+  expect_match(estimation_note(list(mode = "spatial")), "no full-data refit")
+})
+
+test_that("minibatch variances are shown only when they differ from the reported ones", {
+  vc <- list(sigma2_b = c(g = 1), sigma2_e = 1, sigma2_b_minibatch = c(g = 1.4),
+             sigma2_e_minibatch = 1.1)
+  expect_equal(lmmnn:::minibatch_variances(list(varcomp = vc)), c(g = 1.4, Residual = 1.1))
+  vc$sigma2_b_minibatch <- c(g = 1); vc$sigma2_e_minibatch <- 1
+  expect_null(lmmnn:::minibatch_variances(list(varcomp = vc)))
+  # glmm: no residual
+  expect_equal(lmmnn:::minibatch_variances(list(varcomp = list(sigma2_b = c(g = 1),
+                                                                sigma2_b_minibatch = c(g = 2)))),
+               c(g = 2))
 })
 
 test_that("VarCorr print lays out three or more correlations", {
@@ -118,4 +159,12 @@ test_that("VarCorr print lays out three or more correlations", {
   expect_match(out[1], "Corr\\s*$")
   expect_false(any(grepl("c\\(", out)))
   expect_match(out[4], "0.10\\s+-0.17")
+})
+
+test_that("convergence problems are listed by name; none recorded is not a problem", {
+  conv <- function(x) lmmnn:::convergence_problems(list(diagnostics = list(converged = x)))
+  expect_identical(conv(NULL), character())
+  expect_identical(conv(c(refit = TRUE, random_effects = TRUE)), character())
+  expect_identical(conv(c(refit = FALSE, random_effects = TRUE)), "refit")
+  expect_identical(lmmnn:::convergence_problems(list()), character())
 })

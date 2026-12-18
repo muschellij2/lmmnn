@@ -94,13 +94,13 @@ parse_bar_lhs <- function(lhs) {
 #'   (`"slopes"`). `|` estimates all correlations between the random
 #'   coefficients, `||` fixes them at zero.
 #' * `+ gp(lon, lat)`: spatial Gaussian-process random effect (`"spatial"`).
-#' * `family = binomial()` with `(1 | g)` or crossed `(1 | g1) + (1 | g2)`:
-#'   logistic GLMM (`"glmm"`), fitted with the Laplace approximation, as
-#'   `lme4::glmer` does.
+#' * `family = binomial()` or `poisson()` with `(1 | g)` or crossed
+#'   `(1 | g1) + (1 | g2)`: logistic or Poisson GLMM (`"glmm"`), fitted with
+#'   the Laplace approximation, as `lme4::glmer` does.
 #'
 #' @param formula A two-sided formula.
 #' @param family A [stats::family()] object (or function / name): `gaussian`
-#'   or `binomial` (logit link).
+#'   (identity link), `binomial` (logit link) or `poisson` (log link).
 #' @return A list of class `"lmmnn_formula"` with elements `mode`, `fixed`
 #'   (the fixed-effect formula, response included), `groups` (list of
 #'   grouping terms, each with `name` and `expr`), `time`, `slope_degree`,
@@ -146,8 +146,9 @@ parse_lmmnn_formula <- function(formula, family = stats::gaussian()) {
       stop("Combining a spatial gp() term with grouping random effects ",
            "(`(... | g)`) is not supported by the Python lmmnn estimator.", call. = FALSE)
     }
-    if (family$family == "binomial") {
-      stop("Spatial random effects are not supported with family = binomial().", call. = FALSE)
+    if (family$family != "gaussian") {
+      stop("Spatial random effects are not supported with family = ", family$family, "().",
+           call. = FALSE)
     }
     cv <- as.list(gps[[1]])[-1]
     if (length(cv) < 2 || !all(vapply(cv, is.name, logical(1)))) {
@@ -178,8 +179,9 @@ parse_lmmnn_formula <- function(formula, family = stats::gaussian()) {
       stop("Random slopes are supported for a single grouping factor only ",
            "(no other random-effect terms).", call. = FALSE)
     }
-    if (family$family == "binomial") {
-      stop("Random slopes are not supported with family = binomial().", call. = FALSE)
+    if (family$family != "gaussian") {
+      stop("Random slopes are not supported with family = ", family$family, "().",
+           call. = FALSE)
     }
     grp <- expand_groups(bars[[1]])
     if (length(grp) != 1) {
@@ -207,11 +209,7 @@ parse_lmmnn_formula <- function(formula, family = stats::gaussian()) {
     stop("Grouping factor(s) ", paste(unique(nms[duplicated(nms)]), collapse = ", "),
          " appear in more than one random-effect term.", call. = FALSE)
   }
-  if (family$family == "binomial") {
-    out$mode <- "glmm"
-  } else {
-    out$mode <- "intercepts"
-  }
+  out$mode <- if (family$family == "gaussian") "intercepts" else "glmm"
   out$groups <- groups
   structure(out, class = "lmmnn_formula")
 }
@@ -226,8 +224,9 @@ check_family <- function(family) {
   if (!inherits(family, "family")) stop("`family` must be a family object.", call. = FALSE)
   if (family$family == "gaussian" && family$link == "identity") return(family)
   if (family$family == "binomial" && family$link == "logit") return(family)
-  stop("Only gaussian(link = 'identity') and binomial(link = 'logit') are supported.",
-       call. = FALSE)
+  if (family$family == "poisson" && family$link == "log") return(family)
+  stop("Only gaussian(link = 'identity'), binomial(link = 'logit') and ",
+       "poisson(link = 'log') are supported.", call. = FALSE)
 }
 
 #' @export

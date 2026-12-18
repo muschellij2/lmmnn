@@ -16,7 +16,7 @@ A list of data frames, of class \code{"ranef.lmmnn"}.
 }
 \description{
 Predicted random effects: BLUPs for Gaussian models; conditional modes for
-binomial models.
+binomial and Poisson models.
 One data frame per grouping factor with the
 original level labels as row names (like \code{lme4::ranef()}): column
 \code{(Intercept)} for random intercepts, plus one column per power of time

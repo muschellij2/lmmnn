@@ -105,8 +105,10 @@ test_that("crossed glmm: refit, reporting, residuals and saveRDS", {
                                rnorm(20, sd = sqrt(0.5))[d$b]))
   fo <- y ~ x1 + x2 + x3 + (1 | a) + (1 | b)
   fit <- lmmnn(fo, d, family = binomial(), seed = 1, control = fast_control())
-  fit0 <- lmmnn(fo, d, family = binomial(), seed = 1,
-                control = fast_control(refit_variances = FALSE))
+  # without the refit, pylmmnn warns that the SGD variances are far from the full-data ones
+  expect_warning(fit0 <- lmmnn(fo, d, family = binomial(), seed = 1,
+                               control = fast_control(refit_variances = FALSE)),
+                 "had not converged when training stopped")
   # same seed, so training is identical: refit_variances only changes the variances
   expect_equal(fit0$varcomp$sigma2_b, fit0$varcomp$sigma2_b_minibatch)
   expect_equal(fit$varcomp$sigma2_b_minibatch, fit0$varcomp$sigma2_b, tolerance = 1e-6)
@@ -136,16 +138,19 @@ test_that("single-group glmm is described as Laplace with a refit; gaussian devi
   fit <- lmmnn(y ~ x1 + x2 + x3 + (1 | school), s$data, seed = 1,
                control = lmmnn_control(hidden_units = 8L, epochs = 10L, patience = NULL))
   expect_equal(residuals(fit, type = "deviance"), residuals(fit))
-  expect_false(any(grepl("Estimation", capture.output(print(fit)))))
+  # gaussian random intercepts: variances re-estimated by ML (pylmmnn >= 8cd654e)
+  expect_output(print(fit), "Estimation: variances re-estimated by maximum likelihood")
   d <- s$data
   d$yb <- as.numeric(d$y > median(d$y))
   fb <- lmmnn(yb ~ x1 + x2 + x3 + (1 | school), d, family = binomial(), seed = 1,
               control = lmmnn_control(hidden_units = 8L, epochs = 10L, patience = NULL))
   expect_output(print(fb), "Laplace approximation; random effects are conditional modes; variance re-estimated")
   expect_named(fb$varcomp$sigma2_b_minibatch, "school")
-  fb0 <- lmmnn(yb ~ x1 + x2 + x3 + (1 | school), d, family = binomial(), seed = 1,
-               control = lmmnn_control(hidden_units = 8L, epochs = 10L, patience = NULL,
-                                       refit_variances = FALSE))
+  expect_warning(
+    fb0 <- lmmnn(yb ~ x1 + x2 + x3 + (1 | school), d, family = binomial(), seed = 1,
+                 control = lmmnn_control(hidden_units = 8L, epochs = 10L, patience = NULL,
+                                         refit_variances = FALSE)),
+    "had not converged when training stopped")
   expect_equal(fb0$varcomp$sigma2_b, fb0$varcomp$sigma2_b_minibatch)
   expect_equal(fb$varcomp$sigma2_b_minibatch, fb0$varcomp$sigma2_b, tolerance = 1e-6)
   expect_null(summary(fb0)$sigma2_b_minibatch)

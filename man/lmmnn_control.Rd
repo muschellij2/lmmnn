@@ -13,8 +13,11 @@ lmmnn_control(
   patience = 10L,
   learning_rate = 0.001,
   validation_split = 0.1,
+  validation_strategy = c("within_groups", "whole_groups"),
+  restore_best_weights = TRUE,
   max_n_blup = 10000L,
   refit_variances = TRUE,
+  variance_tol = 0.2,
   verbose = 0L,
   standardize = TRUE,
   center_y = TRUE
@@ -37,20 +40,45 @@ stopping.}
 
 \item{learning_rate}{Adam learning rate.}
 
-\item{validation_split}{Fraction of the training data used for validation
-(early stopping). Note: the Python estimator sorts the data by group so
-that minibatches hold whole clusters; the validation set is therefore the
-\emph{last groups} in that order, not a random subsample.}
+\item{validation_split}{Fraction of the training rows held out to monitor
+early stopping (see \code{validation_strategy}). The rows used are returned by
+\code{\link[=lmmnn_diagnostics]{lmmnn_diagnostics()}}.}
+
+\item{validation_strategy}{How the validation rows are chosen, among the
+levels of the first grouping factor (locations in spatial models):
+\code{"within_groups"} (default) draws rows at random within groups, keeping
+at least one training row in every group, so the network is judged on
+groups it has seen; \code{"whole_groups"} holds out complete, randomly chosen
+groups, which assesses prediction for new groups (its validation loss can
+stop improving early, so with \code{restore_best_weights} the network may be
+undertrained). Either way, the variance refit and the random effects use
+all rows, validation rows included.}
+
+\item{restore_best_weights}{Logical; with early stopping, keep the weights
+(network and variance components) from the epoch with the lowest
+monitored loss rather than from the last epoch.}
 
 \item{max_n_blup}{In spatial mode, the BLUP uses a random subsample of at
 most this many training rows (it needs a dense n x n solve).}
 
-\item{refit_variances}{Logical; binomial models only. After training, re-estimate the variance components on the
-full training data with f(X) held fixed, by maximising the Laplace
-likelihood (as \code{lme4::glmer} does with f(X) as an offset), and predict the
-random effects with them. The estimates from the minibatch loss alone,
-which can differ noticeably from the full-data estimates, are kept in
-\code{fit$varcomp$sigma2_b_minibatch}.}
+\item{refit_variances}{Logical; random-intercept models (gaussian and GLMM)
+only. After training, re-estimate the variance components on the full
+training data with f(X) held fixed, and predict the random effects with
+them: by maximum likelihood for gaussian models (as
+\code{lme4::lmer(REML = FALSE)} with f(X) as an offset), by the Laplace
+likelihood for GLMMs (as \code{lme4::glmer}). The variances learnt by SGD on
+minibatches are biased, in a direction that depends on the data and the
+batching (in the Python library's simulations, upward for gaussian and
+Poisson responses and slightly downward for binomial ones), and usually
+have not converged when training stops; they are kept in
+\code{fit$varcomp$sigma2_b_minibatch} and \code{fit$varcomp$sigma2_e_minibatch},
+but read the refit values (\link[=VarCorr.lmmnn]{VarCorr()}). Random-slope and
+spatial models have no refit: their variance components are always the
+SGD (minibatch) estimates, and this setting has no effect.}
+
+\item{variance_tol}{With \code{refit_variances = FALSE}, warn when an SGD
+variance differs from the full-data estimate by more than this relative
+amount.}
 
 \item{verbose}{Keras verbosity (0, 1 or 2).}
 

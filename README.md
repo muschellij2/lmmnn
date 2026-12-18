@@ -9,7 +9,7 @@ R interface to **LMMNN** (Simchoni & Rosset, 2023, *JMLR* 24(156),
 a dense neural network f(X) trained jointly with the variance components of a
 mixed model by minimising the mixed-model negative log-likelihood, with the
 random effects then predicted (by BLUP for Gaussian models; by conditional modes
-for binary ones). It wraps the Python
+for binary and count ones). It wraps the Python
 [`lmmnn`](https://github.com/muschellij2/pylmmnn) library
 via [reticulate](https://rstudio.github.io/reticulate/), with an `lme4`-style
 formula interface.
@@ -58,10 +58,18 @@ lmmnn(y ~ x1 + x2 + gp(lon, lat), data)
 # binary outcome; predict() returns P(y = 1)
 lmmnn(y ~ x1 + x2 + (1 | cluster), data, family = binomial())
 
+# counts; predict() returns the expected count
+lmmnn(y ~ x1 + x2 + (1 | cluster), data, family = poisson())
+
 # network and training settings
 lmmnn(y ~ x1 + (1 | g), data,
       control = lmmnn_control(hidden_units = c(64, 32), dropout = 0.2, epochs = 200))
 ```
+
+For random-intercept models the variance components are re-estimated on the
+full data with f(X) fixed; random-slope and spatial models report the minibatch
+(SGD) estimates. `lmmnn_diagnostics(fit)` shows the best epoch, the validation
+rows and whether each solver converged.
 
 Fitted models can be saved with `saveRDS()` (or `save_lmmnn()`) and used after
 `readRDS()` in a new session: estimates are stored in R and the network

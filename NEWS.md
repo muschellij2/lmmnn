@@ -1,7 +1,7 @@
 # lmmnn 0.1.0
 
 * Initial version: an R interface, via reticulate, to the Python `lmmnn`
-  library (Simchoni and Rosset, 2023), pinned to commit `8cd654e` of the
+  library (Simchoni and Rosset, 2023), pinned to commit `44c7ccf` of the
   `main` branch of <https://github.com/muschellij2/pylmmnn>.
 * `lmmnn()`: `lme4`-style formula interface for crossed random intercepts,
   random slopes on time (`(1 + t | s)`, `(1 + poly(t, d) | s)`, `||`),

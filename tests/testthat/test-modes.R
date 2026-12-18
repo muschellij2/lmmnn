@@ -138,7 +138,7 @@ test_that("single-group glmm is described as Laplace with a refit; gaussian devi
   fit <- lmmnn(y ~ x1 + x2 + x3 + (1 | school), s$data, seed = 1,
                control = lmmnn_control(hidden_units = 8L, epochs = 10L, patience = NULL))
   expect_equal(residuals(fit, type = "deviance"), residuals(fit))
-  # gaussian random intercepts: variances re-estimated by ML since pylmmnn 8cd654e
+  # gaussian random intercepts: variances re-estimated by ML (pylmmnn >= 8cd654e)
   expect_output(print(fit), "Estimation: variances re-estimated by maximum likelihood")
   d <- s$data
   d$yb <- as.numeric(d$y > median(d$y))

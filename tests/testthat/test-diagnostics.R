@@ -1,9 +1,5 @@
 # Training/solver diagnostics, validation strategies, Poisson GLMMs and the
-# Python library's warnings (pylmmnn >= 8cd654e)
-
-pyr_has_warning_class <- function() {
-  reticulate::py_to_r(reticulate::py_has_attr(lmmnn:::.lmmnn_py, "LMMNNWarning"))
-}
+# Python library's warnings (pylmmnn >= 44c7ccf)
 
 small_control <- function(...) lmmnn_control(hidden_units = 8L, epochs = 15L, patience = 3L, ...)
 
@@ -43,14 +39,11 @@ test_that("diagnostics of a gaussian intercepts fit convert to R types", {
   # with restored weights the SGD values are those of the best epoch
   expect_equal(vc$sigma2_b_minibatch[["school"]], vh$school[dg$best_epoch], tolerance = 1e-6)
 
-  # one gaussian factor: closed-form BLUP. pylmmnn records random_effects = TRUE
-  # for it from the LMMNNWarning release on; 8cd654e leaves it out.
+  # one gaussian factor: closed-form BLUP, recorded as converged
   expect_true(dg$converged[["refit"]])
   expect_true(all(dg$converged))
-  if (pyr_has_warning_class()) {
-    expect_identical(dg$converged[["random_effects"]], TRUE)
-    expect_equal(dg$solver_info$random_effects_method, "closed_form")
-  }
+  expect_identical(dg$converged[["random_effects"]], TRUE)
+  expect_equal(dg$solver_info$random_effects_method, "closed_form")
   expect_null(dg$laplace_max_step)
   expect_type(dg$solver_info, "list")
 
@@ -117,7 +110,6 @@ test_that("refit_variances = FALSE warns, in R, when SGD variances are far from 
 
 test_that("lmmnn warnings are matched by class; others are not re-raised", {
   skip_if_no_lmmnn()
-  if (!pyr_has_warning_class()) skip("pylmmnn without LMMNNWarning")
   reticulate::py_run_string(paste(
     "import warnings, lmmnn",
     "def _lmmnn_warn_test():",
@@ -216,9 +208,7 @@ test_that("slope and spatial fits say their variances are minibatch estimates", 
   d$lon <- round(d$lon, 1); d$lat <- round(d$lat, 1)
   fp <- lmmnn(y ~ x1 + gp(lon, lat), d, seed = 1, control = ctl)
   expect_output(print(fp), "no full-data refit")
-  if (pyr_has_warning_class()) {
-    expect_identical(lmmnn_diagnostics(fs)$converged, c(random_effects = TRUE))
-    expect_identical(lmmnn_diagnostics(fp)$converged, c(random_effects = TRUE))
-  }
+  expect_identical(lmmnn_diagnostics(fs)$converged, c(random_effects = TRUE))
+  expect_identical(lmmnn_diagnostics(fp)$converged, c(random_effects = TRUE))
   expect_true(all(c("sigma2", "lengthscale2") %in% names(lmmnn_diagnostics(fp)$variance_history)))
 })

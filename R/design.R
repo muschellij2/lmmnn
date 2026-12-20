@@ -107,3 +107,14 @@ binary_response <- function(y) {
   if (!all(y %in% c(0, 1))) stop("family = binomial() needs a 0/1 response.", call. = FALSE)
   y
 }
+
+# Response for the poisson family: non-negative whole numbers.
+count_response <- function(y) {
+  if (is.factor(y) || is.logical(y) || is.matrix(y) || !is.numeric(y)) {
+    stop("family = poisson() needs a numeric count response.", call. = FALSE)
+  }
+  y <- as.numeric(y)
+  ok <- is.na(y) | (y >= 0 & y == round(y))
+  if (!all(ok)) stop("family = poisson() needs non-negative whole-number counts.", call. = FALSE)
+  y
+}

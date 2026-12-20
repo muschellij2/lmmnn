@@ -137,8 +137,9 @@ new_data_parts <- function(object, newdata, groups = NULL, time = NULL, coords =
 #'   variables. For [lmmnn_fit()] fits, the new feature matrix, with
 #'   `groups`, `time` or `coords` passed in `...`. If `NULL`, predictions for
 #'   the training data are returned.
-#' @param type `"response"` (default; probabilities for binomial models) or
-#'   `"link"` (the linear predictor f(X) + Zb).
+#' @param type `"response"` (default; probabilities for binomial models,
+#'   expected counts for Poisson models) or `"link"` (the linear predictor
+#'   f(X) + Zb).
 #' @param re.form Which random effects to include, as in `lme4`: `NULL`
 #'   (all), `NA` or `~0` (none: the network f(X) alone), or a formula such as
 #'   `~ (1 | school)` selecting some of several crossed intercepts.
@@ -183,7 +184,7 @@ predict.lmmnn <- function(object, newdata = NULL, type = c("response", "link"),
 #' Predicted random effects of an lmmnn model
 #'
 #' Predicted random effects: BLUPs for Gaussian models; conditional modes for
-#' binomial models.
+#' binomial and Poisson models.
 #' One data frame per grouping factor with the
 #' original level labels as row names (like `lme4::ranef()`): column
 #' `(Intercept)` for random intercepts, plus one column per power of time
@@ -214,6 +215,14 @@ print.ranef.lmmnn <- function(x, ...) {
 #' @param x A fitted `"lmmnn"` object.
 #' @param sigma Unused (for compatibility with the generic).
 #' @param ... Unused.
+#' The variances reported are the full-data re-estimates with f(X) fixed for
+#' random-intercept models (unless `refit_variances = FALSE` in
+#' [lmmnn_control()]), and the SGD (minibatch) estimates for random-slope and
+#' spatial models, which have no refit. The minibatch estimates of
+#' random-intercept models are in `x$varcomp$sigma2_b_minibatch` (and
+#' `sigma2_e_minibatch`); they are biased and should not be preferred to the
+#' refit values.
+#'
 #' @return An object of class `"VarCorr.lmmnn"`; `as.data.frame()` gives a
 #'   data frame in the same layout as `lme4`'s (`grp`, `var1`, `var2`,
 #'   `vcov`, `sdcor`). For spatial models the kernel variance is listed with
@@ -327,7 +336,8 @@ fitted.lmmnn <- function(object, ...) {
 #' @param object A fitted `"lmmnn"` object.
 #' @param type `"response"` (observed minus fitted, the latter including the
 #'   random effects), `"pearson"` (divided by the residual standard
-#'   deviation, or by \eqn{\sqrt{p(1-p)}} for binomial models) or
+#'   deviation, by \eqn{\sqrt{p(1-p)}} for binomial models, or by
+#'   \eqn{\sqrt{\mu}} for Poisson models) or
 #'   `"deviance"` (signed square roots of the observations' contributions to
 #'   the deviance; the default for `lme4::glmer` fits, and equal to the
 #'   response residuals for gaussian models).
@@ -339,10 +349,13 @@ residuals.lmmnn <- function(object, type = c("response", "pearson", "deviance"),
   mu <- object$fitted.values
   y <- object$y
   r <- y - mu
-  binomial <- object$family$family == "binomial"
+  fam <- object$family$family
   if (type == "pearson") {
-    r <- if (binomial) r / sqrt(mu * (1 - mu)) else r / sqrt(object$varcomp$sigma2_e)
-  } else if (type == "deviance" && binomial) {
+    r <- switch(fam,
+                binomial = r / sqrt(mu * (1 - mu)),
+                poisson = r / sqrt(mu),
+                r / sqrt(object$varcomp$sigma2_e))
+  } else if (type == "deviance" && fam != "gaussian") {
     r <- sign(r) * sqrt(object$family$dev.resids(y, mu, rep(1, length(y))))
   }
   stats::naresid(object$na.action, r)
@@ -374,12 +387,94 @@ group_summary <- function(object) {
 }
 
 estimation_note <- function(object) {
-  if (object$mode != "glmm") return(NULL)
-  refit <- if (!isFALSE(object$control$refit_variances)) {
-    paste0("; variance", if (length(object$varcomp$sigma2_b) > 1) "s",
-           " re-estimated on the full training data with f(X) fixed")
+  refit <- !isFALSE(object$control$refit_variances)
+  if (object$mode %in% c("slopes", "spatial")) {
+    return("variance components are minibatch (SGD) estimates (no full-data refit)")
   }
-  paste0("Laplace approximation; random effects are conditional modes", refit)
+  if (object$mode == "glmm") {
+    return(paste0("Laplace approximation; random effects are conditional modes",
+                  if (refit) paste0("; variance", if (length(object$varcomp$sigma2_b) > 1) "s",
+                                    " re-estimated on the full training data with f(X) fixed")))
+  }
+  # gaussian random intercepts: older fits (no residual minibatch estimate) had no refit
+  if (refit && !is.null(object$varcomp$sigma2_e_minibatch)) {
+    return("variances re-estimated by maximum likelihood on the full training data with f(X) fixed")
+  }
+  NULL
+}
+
+# The SGD (minibatch) variances, when they differ from the reported ones.
+minibatch_variances <- function(object) {
+  vc <- object$varcomp
+  mb <- c(vc$sigma2_b_minibatch, Residual = vc$sigma2_e_minibatch)
+  rep <- c(vc$sigma2_b, Residual = if (!is.null(vc$sigma2_e_minibatch)) vc$sigma2_e)
+  if (!length(mb) || identical(unname(mb), unname(rep[names(mb)]))) return(NULL)
+  mb
+}
+
+convergence_problems <- function(object) {
+  conv <- object$diagnostics$converged
+  if (!length(conv)) return(character())
+  names(conv)[!conv]
+}
+
+#' Training and solver diagnostics of an lmmnn fit
+#'
+#' What the Python estimator records about training and about the solvers
+#' run after it.
+#'
+#' @param object A fitted `"lmmnn"` object.
+#' @return A list of class `"lmmnn_diagnostics"` with elements
+#'   * `n_epochs`: epochs trained;
+#'   * `best_epoch`: the epoch whose weights were kept (equal to `n_epochs`
+#'     unless `restore_best_weights` restored an earlier one);
+#'   * `validation_index`: positions (1-based, among the `nobs()` observations
+#'     used in the fit) of the rows held out for early stopping;
+#'   * `variance_history`: data frame of the SGD variance components at the
+#'     end of each epoch, with columns named as in [VarCorr()][VarCorr.lmmnn];
+#'   * `variance_gap`: relative difference \eqn{|SGD - refit| / refit} per
+#'     variance component (random-intercept models; `NULL` otherwise);
+#'   * `laplace_max_step`: GLMMs only, the largest change of the Laplace mode
+#'     over the last Newton step of the minibatch loss, at the fitted values
+#'     (above 1e-6, it had not converged);
+#'   * `converged`: named logical vector, as applicable: `laplace_loss`,
+#'     `refit` (the full-data variance refit), `random_effects` (BLUP or
+#'     conditional-mode solve);
+#'   * `solver_info`: the solvers' details, as a list.
+#'
+#'   Elements are `NULL` for fits made with an older version of the Python
+#'   library.
+#' @export
+#' @examples
+#' \dontrun{
+#' lmmnn_diagnostics(fit)$converged
+#' }
+lmmnn_diagnostics <- function(object) {
+  stopifnot(inherits(object, "lmmnn"))
+  d <- object$diagnostics
+  if (is.null(d)) d <- list()
+  structure(c(list(n_epochs = object$n_epochs), d), class = "lmmnn_diagnostics")
+}
+
+#' @export
+print.lmmnn_diagnostics <- function(x, digits = max(3, getOption("digits") - 3), ...) {
+  cat("Epochs trained:", x$n_epochs)
+  if (!is.null(x$best_epoch)) cat("; weights from epoch", x$best_epoch)
+  cat("\n")
+  cat("Validation rows:", length(x$validation_index), "\n")
+  if (length(x$variance_gap)) {
+    cat("Relative gap, SGD vs refit variances: ",
+        paste(names(x$variance_gap), format(x$variance_gap, digits = digits),
+              sep = " ", collapse = ", "), "\n", sep = "")
+  }
+  if (!is.null(x$laplace_max_step)) {
+    cat("Laplace loss, last Newton step:", format(x$laplace_max_step, digits = digits), "\n")
+  }
+  if (length(x$converged)) {
+    cat("Converged: ", paste(names(x$converged), ifelse(x$converged, "yes", "NO"),
+                             sep = " ", collapse = ", "), "\n", sep = "")
+  }
+  invisible(x)
 }
 
 python_status <- function(object) {
@@ -401,6 +496,11 @@ print.lmmnn <- function(x, digits = max(3, getOption("digits") - 3), ...) {
   print(VarCorr(x), digits = digits)
   cat("Number of obs: ", x$nobs, ", groups: ", group_summary(x), "\n", sep = "")
   cat("Epochs:", x$n_epochs, "\n")
+  bad <- convergence_problems(x)
+  if (length(bad)) {
+    cat("Warning: not converged: ", paste(bad, collapse = ", "),
+        " (see lmmnn_diagnostics())\n", sep = "")
+  }
   st <- python_status(x)
   if (!is.null(st)) {
     if (is.na(st)) {
@@ -429,9 +529,9 @@ summary.lmmnn <- function(object, ...) {
     call = object$call, mode = object$mode, family = object$family,
     formula = object$formula, network = describe_network(object),
     estimation = estimation_note(object),
-    sigma2_b_minibatch = if (!identical(unname(object$varcomp$sigma2_b_minibatch),
-                                        unname(object$varcomp$sigma2_b)))
-      object$varcomp$sigma2_b_minibatch,
+    sigma2_b_minibatch = minibatch_variances(object),
+    best_epoch = object$diagnostics$best_epoch,
+    converged = object$diagnostics$converged,
     varcor = VarCorr(object), nobs = object$nobs, groups = group_summary(object),
     resid = stats::quantile(residuals(object, type = "pearson"), na.rm = TRUE),
     n_epochs = object$n_epochs, epochs_max = object$control$epochs,
@@ -460,13 +560,20 @@ print.summary.lmmnn <- function(x, digits = max(3, getOption("digits") - 3), ...
               collapse = ", "), "\n", sep = "")
   }
   cat("Number of obs: ", x$nobs, ", groups: ", x$groups, "\n\n", sep = "")
-  cat("Training: ", x$n_epochs, " of ", x$epochs_max, " epochs; final loss ",
-      format(x$loss, digits = digits), sep = "")
+  cat("Training: ", x$n_epochs, " of ", x$epochs_max, " epochs", sep = "")
+  if (!is.null(x$best_epoch) && x$best_epoch < x$n_epochs) {
+    cat(" (weights from epoch ", x$best_epoch, ")", sep = "")
+  }
+  cat("; final loss ", format(x$loss, digits = digits), sep = "")
   if (!is.na(x$val_loss)) {
     cat(", val_loss ", format(x$val_loss, digits = digits), " (best ",
         format(x$best_val_loss, digits = digits), ")", sep = "")
   }
   cat("\n")
+  if (length(x$converged)) {
+    cat("Converged: ", paste(names(x$converged), ifelse(x$converged, "yes", "NO"),
+                             sep = " ", collapse = ", "), "\n", sep = "")
+  }
   cat("Seed: ", if (is.null(x$seed)) "none" else x$seed,
       "; Python lmmnn ", x$python$lmmnn, ", TensorFlow ", x$python$tensorflow, "\n", sep = "")
   if (!is.null(x$status) && !is.na(x$status)) cat("Note:", x$status, "\n")

@@ -89,9 +89,12 @@ c(lmmnn = mse(predict(fit, test)), lmer = mse(predict(lmm, test, allow.new.level
 
 With `hidden_units = integer(0)` the network is linear and LMMNN fits the
 same model as a maximum-likelihood linear mixed model, so its estimates should
-be close to `lmer`'s, though not identical: the variance components are
-estimated from minibatches, and by default the last 10% of groups are held
-out of training for early stopping (`validation_split`).
+be close to `lmer`'s, though not identical: the network is trained on
+minibatches with 10% of the rows (drawn within schools) held out for early
+stopping (`validation_split`), and the variance components are then
+re-estimated by maximum likelihood on all rows with f(X) fixed. The
+minibatch estimates are kept in `lin$varcomp$sigma2_b_minibatch`; random-slope
+and spatial models have no refit and report the minibatch estimates.
 
 ```{r lme4-linear}
 d$y_lin <- 1 + d$x1 - 0.5 * d$x2 + b[as.character(d$school)] + rnorm(n)
@@ -153,9 +156,10 @@ image(unique(grid$lon), unique(grid$lat), matrix(grid$b, 40), xlab = "lon", ylab
 points(locs, pch = 20, cex = 0.6)
 ```
 
-## Binary outcomes (GLMM)
+## Binary and count outcomes (GLMM)
 
-`family = binomial()` fits a logistic LMMNN; `predict()` returns
+`family = binomial()` fits a logistic LMMNN (and `family = poisson()` a
+Poisson one, whose `predict()` gives expected counts); `predict()` returns
 $P(y = 1)$ (or the logit with `type = "link"`). The loss uses the Laplace
 approximation, as `lme4::glmer` does. After training, the variance components
 are re-estimated on the full training data with f(X) held fixed

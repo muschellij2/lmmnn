@@ -22,8 +22,9 @@ variables. For \code{\link[=lmmnn_fit]{lmmnn_fit()}} fits, the new feature matri
 \code{groups}, \code{time} or \code{coords} passed in \code{...}. If \code{NULL}, predictions for
 the training data are returned.}
 
-\item{type}{\code{"response"} (default; probabilities for binomial models) or
-\code{"link"} (the linear predictor f(X) + Zb).}
+\item{type}{\code{"response"} (default; probabilities for binomial models,
+expected counts for Poisson models) or \code{"link"} (the linear predictor
+f(X) + Zb).}
 
 \item{re.form}{Which random effects to include, as in \code{lme4}: \code{NULL}
 (all), \code{NA} or \code{~0} (none: the network f(X) alone), or a formula such as

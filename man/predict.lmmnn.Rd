@@ -10,6 +10,8 @@
   type = c("response", "link"),
   re.form = NULL,
   allow.new.levels = TRUE,
+  new.groups = c("marginal", "zero"),
+  se.fit = FALSE,
   ...
 )
 }
@@ -23,22 +25,46 @@ variables. For \code{\link[=lmmnn_fit]{lmmnn_fit()}} fits, the new feature matri
 the training data are returned.}
 
 \item{type}{\code{"response"} (default; probabilities for binomial models,
-expected counts for Poisson models) or \code{"link"} (the linear predictor
-f(X) + Zb).}
+expected counts for Poisson and negative binomial models) or \code{"link"}
+(the linear predictor f(X) + Zb).}
 
 \item{re.form}{Which random effects to include, as in \code{lme4}: \code{NULL}
 (all), \code{NA} or \code{~0} (none: the network f(X) alone), or a formula such as
 \code{~ (1 | school)} selecting some of several crossed intercepts.}
 
-\item{allow.new.levels}{Logical. Levels not seen in training get a random
-effect of 0 when \code{TRUE} (the default here, unlike \code{lme4}); when \code{FALSE}
-they raise an error. In spatial models every location is "new"-safe:
-effects at new coordinates are obtained by kriging.}
+\item{allow.new.levels}{Logical. When \code{TRUE} (the default here, unlike
+\code{lme4}), levels not seen in training are predicted as set by
+\code{new.groups}; when \code{FALSE} they raise an error. In spatial models every
+location is "new"-safe: effects at new coordinates are obtained by
+kriging.}
+
+\item{new.groups}{How GLMMs predict, on the response scale, a row with a
+level not seen in training, whose random effect \eqn{b_k \sim N(0,
+\sigma^2_{b_k})} is unknown. \code{"marginal"} (default) averages over it,
+giving the population mean for a new group: \eqn{\exp(\eta + \sum_k
+\sigma^2_{b_k}/2)} for Poisson and negative binomial models,
+\eqn{\Phi(\eta / \sqrt{1 + \sum_k \sigma^2_{b_k}})} for the probit link,
+and 30-point Gauss-Hermite quadrature for the logit link, where \eqn{\eta}
+is f(X) plus the effects of the row's seen levels (a crossed row with
+one level seen integrates over the unseen factor only). \code{"zero"} sets the
+unknown effects to 0 and returns \eqn{g^{-1}(\eta)}, the response of a
+typical (median) new group, as \code{lme4}'s \code{predict(allow.new.levels = TRUE)} does. Rows whose levels were all seen, gaussian models, the link
+scale and factors left out by \code{re.form} are unaffected.}
+
+\item{se.fit}{Logical; random-intercept models (gaussian and GLMM) with
+\code{type = "link"} only. Also return the standard deviation of the
+random-effect part \eqn{Zb} of each row: the square root of the summed
+posterior (conditional) variances of the row's seen levels (see
+\code{ranef(condVar = TRUE)}), plus \eqn{\sigma^2_{b_k}} for each unseen level.
+It conditions on the estimated f(X) and variance components, and leaves
+out the residual variance and the uncertainty in f(X), so it is not the
+standard error of the whole prediction.}
 
 \item{...}{For matrix fits: \code{groups}, \code{time}, \code{coords} for the new rows.}
 }
 \value{
-A numeric vector.
+A numeric vector; with \code{se.fit = TRUE}, a list with elements
+\code{fit} and \code{se.fit}.
 }
 \description{
 Predictions from an lmmnn model
@@ -47,5 +73,6 @@ Predictions from an lmmnn model
 \dontrun{
 predict(fit, newdata = d)                 # f(X) + Zb
 predict(fit, newdata = d, re.form = NA)   # f(X)
+predict(fit, newdata = d, type = "link", se.fit = TRUE)
 }
 }

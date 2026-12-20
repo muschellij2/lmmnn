@@ -202,6 +202,56 @@ glmm_c <- lme4::glmer(y2 ~ x1 + x2 + x3 + (1 | cluster) + (1 | region), dg[1:400
 lme4::VarCorr(glmm_c)
 ```
 
+### Probit links, overdispersed counts and new clusters
+
+`family = binomial("probit")` uses the probit link, and `family = nbinom2()`
+fits a negative binomial GLMM for overdispersed counts (variance
+$\mu + \mu^2/\theta$, log link, as `glmmTMB::nbinom2()`), estimating the
+dispersion $\theta$ with the variance components.
+
+For a cluster not seen in training, the random effect is unknown.
+`predict()` then returns, by default, the population mean over
+$b \sim N(0, \sigma^2_b)$ (`new.groups = "marginal"`); `new.groups = "zero"`
+gives the response of a typical cluster ($b = 0$), as `lme4` does. For counts
+on the log scale the population mean is larger by the factor
+$\exp(\sigma^2_b / 2)$.
+
+```{r negbin}
+set.seed(7)
+dn <- dg[1:4000, c("x1", "x2", "x3", "cluster")]
+dn$y <- rnbinom(4000, size = 2,
+                mu = exp(f_true(dn$x1, dn$x2, dn$x3) - 0.5 + 0.7 * bg[dn$cluster]))
+fit_nb <- lmmnn(y ~ x1 + x2 + x3 + (1 | cluster), dn, family = nbinom2(),
+                seed = 1, control = ctl)
+fit_nb
+new_cluster <- data.frame(x1 = 0, x2 = 0, x3 = 0, cluster = c(1, 999))
+predict(fit_nb, new_cluster)                       # cluster 999 is new
+predict(fit_nb, new_cluster, new.groups = "zero")
+```
+
+## Uncertainty
+
+With the full-data refit, the observed information of the refit's likelihood
+gives approximate standard errors and Wald intervals for the variance
+components (log scale), the intraclass correlations (logit scale; for binomial
+models on the latent scale) and $\theta$. These treat f(X) as known, like
+Wald inference for a mixed model with a fixed offset, so they leave out the
+uncertainty from training the network.
+
+```{r uncertainty}
+confint(fit)
+summary(fit_nb)$variance_ci
+```
+
+`ranef(fit, condVar = TRUE)` adds the posterior variances of the random
+effects (as `lme4` does), and `predict(type = "link", se.fit = TRUE)` the
+standard deviation of each row's random-effect part.
+
+```{r condvar}
+head(as.data.frame(ranef(fit, condVar = TRUE)))
+predict(fit, test[1:3, ], type = "link", se.fit = TRUE)
+```
+
 ## Saving models
 
 Python objects do not survive `saveRDS()`, but an `lmmnn` fit keeps its

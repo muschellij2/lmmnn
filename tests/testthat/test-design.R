@@ -51,6 +51,7 @@ test_that("count responses", {
   expect_error(lmmnn:::count_response(c(0, 1.5)), "non-negative whole-number")
   expect_error(lmmnn:::count_response(c(0, -1)), "non-negative whole-number")
   expect_error(lmmnn:::count_response(factor(c("a", "b"))), "numeric count")
+  expect_error(lmmnn:::count_response(c(0, 1.5), "nbinom2"), "nbinom2\\(\\) needs non-negative")
   expect_error(lmmnn_fit(matrix(1:4), c(0, 1.5, 2, 1), groups = c(1, 1, 2, 2), family = poisson()),
                "whole-number")
 })
@@ -167,4 +168,72 @@ test_that("convergence problems are listed by name; none recorded is not a probl
   expect_identical(conv(c(refit = TRUE, random_effects = TRUE)), character())
   expect_identical(conv(c(refit = FALSE, random_effects = TRUE)), "refit")
   expect_identical(lmmnn:::convergence_problems(list()), character())
+})
+
+test_that("nbinom2 family: variance and deviance residuals as MASS::negative.binomial", {
+  fam <- lmmnn:::nbinom2_family(2.5)
+  mu <- c(0.5, 2, 7); y <- c(0, 3, 4)
+  expect_equal(fam$variance(mu), mu + mu^2 / 2.5)
+  expect_equal(fam$linkinv(fam$linkfun(mu)), mu)
+  skip_if_not_installed("MASS")
+  mf <- MASS::negative.binomial(2.5)
+  expect_equal(fam$dev.resids(y, mu, rep(1, 3)), mf$dev.resids(y, mu, rep(1, 3)))
+})
+
+test_that("population means for unseen groups match numerical integration", {
+  eta <- c(-1.5, 0.2, 2); v <- c(0.3, 1.7, 4)
+  integ <- function(g) mapply(function(e, s) {
+    stats::integrate(function(u) g(e + u) * dnorm(u, sd = sqrt(s)), -30, 30, rel.tol = 1e-10)$value
+  }, eta, v)
+  expect_equal(lmmnn:::glmm_marginal_mean(eta, v, binomial()), integ(plogis), tolerance = 1e-6)
+  expect_equal(lmmnn:::glmm_marginal_mean(eta, v, binomial("probit")), integ(pnorm), tolerance = 1e-8)
+  expect_equal(lmmnn:::glmm_marginal_mean(eta, v, poisson()), integ(exp), tolerance = 1e-8)
+  expect_equal(lmmnn:::glmm_marginal_mean(eta, v, lmmnn:::nbinom2_family(3)), exp(eta + v / 2))
+  # no unseen factor: the inverse link
+  expect_equal(lmmnn:::glmm_marginal_mean(eta, c(0, 0, 0), binomial()), plogis(eta))
+  gh <- lmmnn:::gauss_hermite(30)
+  expect_equal(sum(gh$w), sqrt(pi))
+  expect_equal(sum(gh$w * gh$x^2), sqrt(pi) / 2)
+})
+
+test_that("Wald intervals: log scale for variances, logit-scale delta method for ICCs", {
+  V <- matrix(c(0.004, 0.001, 0.001, 0.08), 2, dimnames = list(c("Residual", "g"), c("Residual", "g")))
+  obj <- list(family = gaussian(), mode = "intercepts",
+              varcomp = list(sigma2_e = 1, sigma2_b = c(g = 0.5), log_vcov = V))
+  tab <- lmmnn:::variance_ci_table(obj, 0.95)
+  z <- qnorm(0.975)
+  expect_equal(rownames(tab), c("Residual", "g", "ICC:g"))
+  expect_equal(tab["g", "std_error"], 0.5 * sqrt(0.08))
+  expect_equal(tab["g", "upper"], 0.5 * exp(z * sqrt(0.08)))
+  icc <- 0.5 / 1.5
+  grad <- c(-1 / 1, 1)  # d logit(ICC) / d(log s2e, log s2b): -s2e / s2e, 1
+  se <- sqrt(drop(grad %*% V %*% grad))
+  expect_equal(tab["ICC:g", "estimate"], icc)
+  expect_equal(tab["ICC:g", "lower"], plogis(qlogis(icc) - z * se))
+  expect_equal(tab["ICC:g", "std_error"], icc * (1 - icc) * se)
+  ci <- confint(structure(obj, class = "lmmnn"), "g", level = 0.9)
+  expect_equal(dimnames(ci), list("g", c("5 %", "95 %")))
+  # binomial: latent residual variance pi^2 / 3; count families: no ICC
+  obj <- list(family = binomial(), mode = "glmm",
+              varcomp = list(sigma2_b = c(g = 2), log_vcov = matrix(0.05, 1, 1, dimnames = list("g", "g"))))
+  expect_equal(lmmnn:::variance_ci_table(obj)["ICC:g", "estimate"], 2 / (2 + pi^2 / 3))
+  obj$family <- binomial("probit")
+  expect_equal(lmmnn:::variance_ci_table(obj)["ICC:g", "estimate"], 2 / 3)
+  obj$family <- poisson()
+  expect_equal(rownames(lmmnn:::variance_ci_table(obj)), "g")
+  # a variance at its bound: NaN covariance, no interval
+  obj$varcomp$log_vcov[] <- NaN
+  expect_true(is.na(lmmnn:::variance_ci_table(obj)["g", "upper"]))
+  # no covariance: informative errors
+  expect_error(confint(structure(list(mode = "slopes", varcomp = list()), class = "lmmnn")),
+               "random-slope and spatial")
+  expect_error(confint(structure(list(mode = "glmm", control = list(refit_variances = FALSE),
+                                      varcomp = list()), class = "lmmnn")),
+               "refit_variances = TRUE")
+})
+
+test_that("family label shows non-canonical links", {
+  expect_equal(lmmnn:::family_label(binomial()), "binomial")
+  expect_equal(lmmnn:::family_label(binomial("probit")), "binomial (probit link)")
+  expect_equal(lmmnn:::family_label(nbinom2()), "nbinom2")
 })

@@ -272,6 +272,90 @@ lme4::VarCorr(glmm_c)
 #>  region  (Intercept) 0.66389
 ```
 
+### Probit links, overdispersed counts and new clusters
+
+`family = binomial("probit")` uses the probit link, and `family = nbinom2()`
+fits a negative binomial GLMM for overdispersed counts (variance
+$\mu + \mu^2/\theta$, log link, as `glmmTMB::nbinom2()`), estimating the
+dispersion $\theta$ with the variance components.
+
+For a cluster not seen in training, the random effect is unknown.
+`predict()` then returns, by default, the population mean over
+$b \sim N(0, \sigma^2_b)$ (`new.groups = "marginal"`); `new.groups = "zero"`
+gives the response of a typical cluster ($b = 0$), as `lme4` does. For counts
+on the log scale the population mean is larger by the factor
+$\exp(\sigma^2_b / 2)$.
+
+
+``` r
+set.seed(7)
+dn <- dg[1:4000, c("x1", "x2", "x3", "cluster")]
+dn$y <- rnbinom(4000, size = 2,
+                mu = exp(f_true(dn$x1, dn$x2, dn$x3) - 0.5 + 0.7 * bg[dn$cluster]))
+fit_nb <- lmmnn(y ~ x1 + x2 + x3 + (1 | cluster), dn, family = nbinom2(),
+                seed = 1, control = ctl)
+fit_nb
+#> LMMNN fit (mode: glmm, family: nbinom2)
+#> Formula: y ~ x1 + x2 + x3 + (1 | cluster) 
+#> Network: 3 -> 32 -> 16 -> 1 (relu) 
+#> Estimation: Laplace approximation; random effects are conditional modes; variance and theta re-estimated on the full training data with f(X) fixed 
+#> Random effects:
+#>  Groups  Name        Variance Std.Dev.
+#>  cluster (Intercept) 0.5947   0.7711  
+#> Dispersion (theta): 2.139 
+#> Number of obs: 4000, groups: cluster, 100
+#> Epochs: 60
+new_cluster <- data.frame(x1 = 0, x2 = 0, x3 = 0, cluster = c(1, 999))
+predict(fit_nb, new_cluster)                       # cluster 999 is new
+#> [1] 0.3305772 1.9005983
+predict(fit_nb, new_cluster, new.groups = "zero")
+#> [1] 0.3305772 1.4117572
+```
+
+## Uncertainty
+
+With the full-data refit, the observed information of the refit's likelihood
+gives approximate standard errors and Wald intervals for the variance
+components (log scale), the intraclass correlations (logit scale; for binomial
+models on the latent scale) and $\theta$. These treat f(X) as known, like
+Wald inference for a mixed model with a fixed offset, so they leave out the
+uncertainty from training the network.
+
+
+``` r
+confint(fit)
+#>                2.5 %    97.5 %
+#> Residual   0.9541164 1.0426853
+#> school     1.6846051 2.9514054
+#> ICC:school 0.6272751 0.7480875
+summary(fit_nb)$variance_ci
+#>          estimate  std_error     lower     upper
+#> cluster 0.5946671 0.09008335 0.4419054 0.8002367
+#> theta   2.1386865 0.11156311 1.9308333 2.3689150
+```
+
+`ranef(fit, condVar = TRUE)` adds the posterior variances of the random
+effects (as `lme4` does), and `predict(type = "link", se.fit = TRUE)` the
+standard deviation of each row's random-effect part.
+
+
+``` r
+head(as.data.frame(ranef(fit, condVar = TRUE)))
+#>   grpvar        term  grp     condval    condsd
+#> 1 school (Intercept) s001  1.89251292 0.1420258
+#> 2 school (Intercept) s002 -1.70790438 0.1753272
+#> 3 school (Intercept) s003  0.08867208 0.1420258
+#> 4 school (Intercept) s004  0.56915581 0.1481442
+#> 5 school (Intercept) s005  0.67597915 0.1701614
+#> 6 school (Intercept) s006 -0.41854315 0.1632031
+predict(fit, test[1:3, ], type = "link", se.fit = TRUE)
+#> $fit
+#> [1]  0.9162648  0.3071734 -2.3798439
+#> 
+#> $se.fit
+#> [1] 0.1654268 0.1515155 0.1498014
+```
+
 ## Saving models
 
 Python objects do not survive `saveRDS()`, but an `lmmnn` fit keeps its

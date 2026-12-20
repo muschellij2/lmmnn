@@ -20,8 +20,10 @@ lmmnn(
 
 \item{data}{A data frame.}
 
-\item{family}{\code{gaussian()} (default), \code{binomial()} (logit link) or
-\code{poisson()} (log link); the latter two fit a GLMM (mode \code{"glmm"}).}
+\item{family}{\code{gaussian()} (default), \code{binomial()} (logit or probit
+link), \code{poisson()} (log link) or \code{\link[=nbinom2]{nbinom2()}} (negative binomial, log
+link, dispersion estimated); all but gaussian fit a GLMM (mode
+\code{"glmm"}).}
 
 \item{seed}{Integer seed passed to \code{random_state}, or \code{NULL}.}
 
@@ -47,8 +49,8 @@ are random effects and \eqn{\varepsilon \sim N(0, \sigma^2_e I)}. The
 weights of \eqn{f} and the variance components are trained jointly by
 minimising the mixed-model negative log-likelihood on minibatches, and the
 random effects are then predicted (Simchoni and Rosset, 2023): by their BLUP
-in Gaussian models; in binomial and Poisson models by their conditional
-modes (as \code{lme4::ranef()} gives for \code{glmer}). The computation is done by
+in Gaussian models; in GLMMs by their conditional modes (as \code{lme4::ranef()}
+gives for \code{glmer}). The computation is done by
 the Python \code{lmmnn} library through reticulate.
 }
 \section{Variance components}{
@@ -69,6 +71,17 @@ not converge, and, with \code{refit_variances = FALSE}, when the SGD variances
 are far from the full-data estimates; \code{\link[=lmmnn_diagnostics]{lmmnn_diagnostics()}} has the
 details.
 
+With the refit, approximate standard errors and Wald intervals for the
+variance components (and the intraclass correlations, and \eqn{\theta} for
+\code{\link[=nbinom2]{nbinom2()}}) come from the observed information of the full-data
+likelihood: see \link[=confint.lmmnn]{confint()} and \link[=summary.lmmnn]{summary()}.
+They treat f(X) as known, so they leave out the uncertainty from training
+the network.
+
+For the negative binomial family the dispersion \eqn{\theta} (variance
+\eqn{\mu + \mu^2/\theta}) is estimated with the variance components; it is
+in \code{fit$varcomp$theta} and \code{family(fit)$theta}.
+
 The random-effect structure is given in \code{lme4} syntax; see
 \code{\link[=parse_lmmnn_formula]{parse_lmmnn_formula()}} for what is supported:
 \itemize{
@@ -77,8 +90,9 @@ The random-effect structure is given in \code{lme4} syntax; see
 random intercept and slopes on raw powers of \code{time} (\code{||} for
 uncorrelated random coefficients);
 \item \code{y ~ x1 + gp(lon, lat)}: spatial Gaussian-process random effect;
-\item \code{family = binomial()} or \code{family = poisson()} with \code{(1 | cluster)} or
-crossed \code{(1 | g1) + (1 | g2)}: logistic or Poisson GLMM.
+\item \code{family = binomial()} (logit or probit link), \code{poisson()} or
+\code{\link[=nbinom2]{nbinom2()}} with \code{(1 | cluster)} or crossed \code{(1 | g1) + (1 | g2)}:
+binomial, Poisson or negative binomial GLMM.
 }
 
 The fixed-effect part is turned into a matrix with \code{\link[stats:model.matrix]{stats::model.matrix()}}

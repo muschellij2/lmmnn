@@ -46,6 +46,8 @@ library(lmmnn)
 fit <- lmmnn(y ~ x1 + x2 + (1 | school) + (1 | teacher), data, seed = 1)
 VarCorr(fit)
 ranef(fit)$school
+confint(fit)                          # Wald intervals: variances and ICCs
+ranef(fit, condVar = TRUE)            # with posterior variances
 predict(fit, newdata)                 # f(X) + Zb; unseen levels get b = 0
 predict(fit, newdata, re.form = NA)   # f(X) only
 
@@ -55,11 +57,14 @@ lmmnn(y ~ x1 + x2 + (1 + poly(time, 2) | subject), data)
 # spatial Gaussian process; predict() kriges to new coordinates
 lmmnn(y ~ x1 + x2 + gp(lon, lat), data)
 
-# binary outcome; predict() returns P(y = 1)
+# binary outcome (logit or probit link); predict() returns P(y = 1), for a
+# cluster not seen in training the population mean
 lmmnn(y ~ x1 + x2 + (1 | cluster), data, family = binomial())
+lmmnn(y ~ x1 + x2 + (1 | cluster), data, family = binomial("probit"))
 
 # counts; predict() returns the expected count
 lmmnn(y ~ x1 + x2 + (1 | cluster), data, family = poisson())
+lmmnn(y ~ x1 + x2 + (1 | cluster), data, family = nbinom2())   # overdispersed
 
 # network and training settings
 lmmnn(y ~ x1 + (1 | g), data,
@@ -68,7 +73,10 @@ lmmnn(y ~ x1 + (1 | g), data,
 
 For random-intercept models the variance components are re-estimated on the
 full data with f(X) fixed; random-slope and spatial models report the minibatch
-(SGD) estimates. `lmmnn_diagnostics(fit)` shows the best epoch, the validation
+(SGD) estimates. `confint(fit)` and `summary(fit)` give approximate Wald
+intervals for the re-estimated variances, intraclass correlations and the
+negative binomial dispersion; they treat f(X) as known, so they leave out the
+uncertainty from training the network. `lmmnn_diagnostics(fit)` shows the best epoch, the validation
 rows and whether each solver converged.
 
 Fitted models can be saved with `saveRDS()` (or `save_lmmnn()`) and used after

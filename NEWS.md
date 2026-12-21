@@ -1,7 +1,7 @@
 # lmmnn 0.1.0
 
 * Initial version: an R interface, via reticulate, to the Python `lmmnn`
-  library (Simchoni and Rosset, 2023), pinned to commit `44c7ccf` of the
+  library (Simchoni and Rosset, 2023), pinned to commit `a5b6fae` of the
   `main` branch of <https://github.com/muschellij2/pylmmnn>.
 * `lmmnn()`: `lme4`-style formula interface for crossed random intercepts,
   random slopes on time (`(1 + t | s)`, `(1 + poly(t, d) | s)`, `||`),
@@ -39,8 +39,8 @@
   variances, SGD-vs-refit gap, Laplace convergence and solver status.
   `print()` flags any solver that did not converge; `summary()` shows the
   best epoch and solver status. The Python library's warnings (variance at
-  its lower bound, solver not converged, SGD/refit gap) are raised as R
-  warnings.
+  its lower bound, solver not converged, SGD/refit gap, a validation split
+  that leaves no validation rows) are raised as R warnings.
 * Methods: `print`, `summary`, `VarCorr`, `ranef`, `confint`, `predict` (with
   `re.form`, `type`, `allow.new.levels`, `new.groups`, `se.fit`), `fitted`, `residuals` (response, Pearson and
   deviance), `plot`, `nobs`, `formula`, `family`. `print()` and `summary()`

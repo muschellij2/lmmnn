@@ -319,7 +319,13 @@ gives approximate standard errors and Wald intervals for the variance
 components (log scale), the intraclass correlations (logit scale; for binomial
 models on the latent scale) and $\theta$. These treat f(X) as known, like
 Wald inference for a mixed model with a fixed offset, so they leave out the
-uncertainty from training the network.
+uncertainty from training the network. With few observations per group this
+matters: in simulations, coverage of the residual variance fell as low as
+7-23% and of the ICC to 28-62% (nominal 95%), while the random-intercept
+variance was less affected. A bootstrap that retrains the network recovered
+most of the coverage in pilot runs but is not yet in the package, so read these
+intervals (and `se.fit`, and `ranef(condVar = TRUE)`) as lower bounds on the
+uncertainty.
 
 
 ``` r

@@ -10,7 +10,8 @@ parse_lmmnn_formula(formula, family = stats::gaussian())
 \item{formula}{A two-sided formula.}
 
 \item{family}{A \code{\link[stats:family]{stats::family()}} object (or function / name): \code{gaussian}
-(identity link), \code{binomial} (logit link) or \code{poisson} (log link).}
+(identity link), \code{binomial} (logit or probit link), \code{poisson} (log link)
+or \code{\link[=nbinom2]{nbinom2()}} (negative binomial, log link).}
 }
 \value{
 A list of class \code{"lmmnn_formula"} with elements \code{mode}, \code{fixed}
@@ -32,9 +33,10 @@ intercept and random coefficients on the \emph{raw} powers \eqn{t, t^2, \ldots}
 (\code{"slopes"}). \code{|} estimates all correlations between the random
 coefficients, \code{||} fixes them at zero.
 \item \code{+ gp(lon, lat)}: spatial Gaussian-process random effect (\code{"spatial"}).
-\item \code{family = binomial()} or \code{poisson()} with \code{(1 | g)} or crossed
-\code{(1 | g1) + (1 | g2)}: logistic or Poisson GLMM (\code{"glmm"}), fitted with
-the Laplace approximation, as \code{lme4::glmer} does.
+\item \code{family = binomial()} (logit or probit link), \code{poisson()} or
+\code{\link[=nbinom2]{nbinom2()}} with \code{(1 | g)} or crossed \code{(1 | g1) + (1 | g2)}: binomial,
+Poisson or negative binomial GLMM (\code{"glmm"}), fitted with the Laplace
+approximation, as \code{lme4::glmer} and \code{glmmTMB} do.
 }
 }
 \examples{

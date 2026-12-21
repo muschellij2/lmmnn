@@ -107,8 +107,8 @@ lmmnn_control <- function(hidden_units = c(100L, 50L, 25L, 12L), dropout = NULL,
 #' weights of \eqn{f} and the variance components are trained jointly by
 #' minimising the mixed-model negative log-likelihood on minibatches, and the
 #' random effects are then predicted (Simchoni and Rosset, 2023): by their BLUP
-#' in Gaussian models; in binomial and Poisson models by their conditional
-#' modes (as `lme4::ranef()` gives for `glmer`). The computation is done by
+#' in Gaussian models; in GLMMs by their conditional modes (as `lme4::ranef()`
+#' gives for `glmer`). The computation is done by
 #' the Python `lmmnn` library through reticulate.
 #'
 #' @section Variance components:
@@ -128,6 +128,17 @@ lmmnn_control <- function(hidden_units = c(100L, 50L, 25L, 12L), dropout = NULL,
 #' are far from the full-data estimates; [lmmnn_diagnostics()] has the
 #' details.
 #'
+#' With the refit, approximate standard errors and Wald intervals for the
+#' variance components (and the intraclass correlations, and \eqn{\theta} for
+#' [nbinom2()]) come from the observed information of the full-data
+#' likelihood: see [confint()][confint.lmmnn] and [summary()][summary.lmmnn].
+#' They treat f(X) as known, so they leave out the uncertainty from training
+#' the network.
+#'
+#' For the negative binomial family the dispersion \eqn{\theta} (variance
+#' \eqn{\mu + \mu^2/\theta}) is estimated with the variance components; it is
+#' in `fit$varcomp$theta` and `family(fit)$theta`.
+#'
 #' The random-effect structure is given in `lme4` syntax; see
 #' [parse_lmmnn_formula()] for what is supported:
 #' * `y ~ x1 + x2 + (1 | school) + (1 | teacher)`: crossed random intercepts;
@@ -135,8 +146,9 @@ lmmnn_control <- function(hidden_units = c(100L, 50L, 25L, 12L), dropout = NULL,
 #'   random intercept and slopes on raw powers of `time` (`||` for
 #'   uncorrelated random coefficients);
 #' * `y ~ x1 + gp(lon, lat)`: spatial Gaussian-process random effect;
-#' * `family = binomial()` or `family = poisson()` with `(1 | cluster)` or
-#'   crossed `(1 | g1) + (1 | g2)`: logistic or Poisson GLMM.
+#' * `family = binomial()` (logit or probit link), `poisson()` or
+#'   [nbinom2()] with `(1 | cluster)` or crossed `(1 | g1) + (1 | g2)`:
+#'   binomial, Poisson or negative binomial GLMM.
 #'
 #' The fixed-effect part is turned into a matrix with [stats::model.matrix()]
 #' (factors get treatment contrasts) without the intercept column, since
@@ -159,8 +171,10 @@ lmmnn_control <- function(hidden_units = c(100L, 50L, 25L, 12L), dropout = NULL,
 #'
 #' @param formula A two-sided `lme4`-style formula (see Details).
 #' @param data A data frame.
-#' @param family `gaussian()` (default), `binomial()` (logit link) or
-#'   `poisson()` (log link); the latter two fit a GLMM (mode `"glmm"`).
+#' @param family `gaussian()` (default), `binomial()` (logit or probit
+#'   link), `poisson()` (log link) or [nbinom2()] (negative binomial, log
+#'   link, dispersion estimated); all but gaussian fit a GLMM (mode
+#'   `"glmm"`).
 #' @param seed Integer seed passed to `random_state`, or `NULL`.
 #' @param control Training settings, see [lmmnn_control()].
 #' @param na.action How to handle missing values, see [stats::na.action()].
@@ -259,18 +273,20 @@ lmmnn <- function(formula, data = NULL, family = stats::gaussian(), seed = NULL,
 #'
 #' Matrix interface to the same model as [lmmnn()]. The mode is inferred from
 #' the arguments: `coords` gives `"spatial"`, `time` gives `"slopes"`,
-#' `family = binomial()` or `poisson()` gives `"glmm"`, otherwise
+#' a non-gaussian `family` gives `"glmm"`, otherwise
 #' `"intercepts"`.
 #'
 #' @param x Numeric matrix (or data frame of numeric columns) of fixed-effect
 #'   features, n x p (p may be 0).
 #' @param y Response: numeric; 0/1, logical or a two-level factor for
-#'   `binomial()`; non-negative whole numbers for `poisson()`.
+#'   `binomial()`; non-negative whole numbers for `poisson()` and
+#'   [nbinom2()].
 #' @param groups Grouping labels: a vector, or a data frame / matrix with one
 #'   column per (crossed) grouping factor.
 #' @param time Numeric vector of times (slopes mode).
 #' @param coords Numeric n x 2 matrix of locations (spatial mode).
-#' @param family `gaussian()`, `binomial()` or `poisson()`.
+#' @param family `gaussian()`, `binomial()` (logit or probit link),
+#'   `poisson()` or [nbinom2()].
 #' @param slope_degree Highest power of `time` with a random coefficient.
 #' @param estimate_cors `TRUE` (estimate all correlations between the random
 #'   coefficients), `FALSE` (none), or a character vector of index pairs as
@@ -414,7 +430,8 @@ lmmnn_engine <- function(X, y, mode, groups, levels, time, coords, slope_degree,
   check_python()
   n <- nrow(X)
   y_raw <- y
-  y <- switch(family$family, binomial = binary_response(y), poisson = count_response(y),
+  y <- switch(family$family, binomial = binary_response(y),
+              poisson = , nbinom2 = count_response(y, family$family),
               as.numeric(y))
   if (anyNA(y)) stop("Missing values in the response.", call. = FALSE)
   y_center <- if (family$family == "gaussian" && control$center_y) mean(y) else 0
@@ -423,7 +440,7 @@ lmmnn_engine <- function(X, y, mode, groups, levels, time, coords, slope_degree,
   if (!is.null(dropout)) dropout <- if (length(dropout) == 1) dropout else as.list(dropout)
   est <- .lmmnn_py$LMMNN(
     mode = mode,
-    family = if (family$family == "poisson") "poisson" else "binomial",
+    family = py_family(family),
     hidden_units = do.call(reticulate::tuple, as.list(control$hidden_units)),
     dropout = dropout,
     activation = control$activation,
@@ -466,13 +483,20 @@ lmmnn_engine <- function(X, y, mode, groups, levels, time, coords, slope_degree,
   }
   sb_mb <- unlist(pyr(est$sigma2_b_minibatch_))
   if (mode == "slopes" && length(sb_mb)) names(sb_mb) <- re_names
+  theta <- py_attr_or_null(est, "theta_", as.numeric)
   varcomp <- list(sigma2_e = sigma2_e, sigma2_b = sb,
                   sigma2_e_minibatch = py_none_or(est$sigma2_e_minibatch_, as.numeric),
                   sigma2_b_minibatch = sb_mb,
-                  rho = if (length(rho)) rho else NULL, spatial = spatial)
+                  rho = if (length(rho)) rho else NULL, spatial = spatial,
+                  theta = theta,
+                  theta_minibatch = py_attr_or_null(est, "theta_minibatch_", as.numeric),
+                  log_vcov = extract_log_vcov(est))
+  if (family$family == "nbinom2") family <- nbinom2_family(theta)
 
-  # --- random effects, keyed by original level labels
+  # --- random effects, keyed by original level labels, and their posterior
+  # variances (random intercepts only)
   ranef <- extract_ranef(est, mode, groups, levels, re_names, spatial)
+  ranef_var <- extract_ranef_var(est, groups, levels)
 
   hist <- pyr(est$history_$history)
   hist <- lapply(hist, function(h) as.numeric(unlist(h)))
@@ -493,6 +517,7 @@ lmmnn_engine <- function(X, y, mode, groups, levels, time, coords, slope_degree,
     y_center = y_center,
     varcomp = varcomp,
     ranef = ranef,
+    ranef_var = ranef_var,
     levels = levels,
     history = hist,
     n_epochs = as.integer(pyr(est$n_epochs_)),
@@ -505,11 +530,55 @@ lmmnn_engine <- function(X, y, mode, groups, levels, time, coords, slope_degree,
   ), class = "lmmnn")
 
   f_train <- predict_f_scaled(obj, X)
-  eta <- f_train + re_contribution(obj, groups, time, coords)
+  re <- re_parts(obj, groups, time, coords)
+  eta <- f_train + re$zb
   obj$f_train <- f_train
   obj$linear.predictors <- eta
   obj$fitted.values <- family$linkinv(eta)
+  obj$re_sd_train <- if (!is.null(re$post_var)) sqrt(re$post_var) else NULL
   obj
+}
+
+# A Python attribute converted with f, or NULL when the estimator lacks it
+# (older library versions) or it is None.
+py_attr_or_null <- function(est, name, f = identity) {
+  if (!pyr(reticulate::py_has_attr(est, name))) return(NULL)
+  py_none_or(reticulate::py_get_attr(est, name), f)
+}
+
+is_py_none <- function(x) {
+  reticulate::py_eval("lambda x: x is None", convert = TRUE)(x)
+}
+
+# Covariance of the log-variances from the observed information of the refit
+# (variance_cov_), as a matrix named as in VarCorr() ("Residual", factors,
+# "theta"); NULL without a refit.
+extract_log_vcov <- function(est) {
+  if (!pyr(reticulate::py_has_attr(est, "variance_cov_"))) return(NULL)
+  cov <- est$variance_cov_
+  if (is_py_none(cov)) return(NULL)
+  nms <- as.character(unlist(pyr(cov$index$tolist())))
+  nms[nms == "residual"] <- "Residual"
+  m <- matrix(as.numeric(pyr(cov$to_numpy())), length(nms), length(nms),
+              dimnames = list(nms, nms))
+  m
+}
+
+# Posterior (conditional) variances of the random intercepts, one named vector
+# per grouping factor in the order of `levels`; NULL when not available.
+extract_ranef_var <- function(est, groups, levels) {
+  if (!pyr(reticulate::py_has_attr(est, "random_effects_var_"))) return(NULL)
+  rv <- est$random_effects_var_
+  if (is_py_none(rv)) return(NULL)
+  gnames <- names(groups)
+  out <- lapply(seq_along(gnames), function(k) {
+    s <- if (length(gnames) == 1) rv else reticulate::py_get_item(rv, gnames[k])
+    v <- as.numeric(pyr(s$to_numpy()))
+    names(v) <- as.character(unlist(pyr(s$index$tolist())))
+    v[levels[[k]]]
+  })
+  names(out) <- gnames
+  out
 }
 
 # A setting of a control object, with a default for objects made by older

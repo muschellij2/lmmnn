@@ -11,8 +11,9 @@
 
 \item{type}{\code{"response"} (observed minus fitted, the latter including the
 random effects), \code{"pearson"} (divided by the residual standard
-deviation, by \eqn{\sqrt{p(1-p)}} for binomial models, or by
-\eqn{\sqrt{\mu}} for Poisson models) or
+deviation, by \eqn{\sqrt{p(1-p)}} for binomial models, by
+\eqn{\sqrt{\mu}} for Poisson models, or by \eqn{\sqrt{\mu + \mu^2/\theta}}
+for negative binomial models) or
 \code{"deviance"} (signed square roots of the observations' contributions to
 the deviance; the default for \code{lme4::glmer} fits, and equal to the
 response residuals for gaussian models).}

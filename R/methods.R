@@ -7,20 +7,26 @@ nlme::ranef
 #' @export
 nlme::VarCorr
 
-# Contribution Z b_hat of the random effects, computed in R from the stored
-# predicted random effects (identical to the Python estimator's
-# predict_random_effects()).
-re_contribution <- function(object, groups = NULL, time = NULL, coords = NULL,
-                            allow.new.levels = TRUE, which = NULL) {
+# Random-effect parts of new rows, computed in R from the stored estimates
+# (as the Python estimator's _random_part()): zb = Z b_hat over the seen
+# levels; post_var = summed posterior variances of those levels' effects
+# (NULL when unavailable: slopes, spatial, older fits); prior_var = summed
+# variances sigma2_b of the factors whose level is unseen.
+re_parts <- function(object, groups = NULL, time = NULL, coords = NULL,
+                     allow.new.levels = TRUE, which = NULL) {
   mode <- object$mode
   if (mode == "spatial") {
     sp <- object$varcomp$spatial
     coords <- as.matrix(coords)
     K <- sp$sigma2 * exp(-sq_dist(coords, sp$locations) / (2 * sp$lengthscale2))
-    return(as.numeric(K %*% sp$u))
+    zb <- as.numeric(K %*% sp$u)
+    return(list(zb = zb, post_var = NULL, prior_var = numeric(length(zb))))
   }
   n <- nrow(groups)
-  out <- numeric(n)
+  zb <- numeric(n)
+  prior_var <- numeric(n)
+  rv <- if (mode %in% c("intercepts", "glmm")) object$ranef_var else NULL
+  post_var <- if (!is.null(rv)) numeric(n) else NULL
   gnames <- names(object$ranef)
   if (is.null(which)) which <- gnames
   for (k in seq_along(gnames)) {
@@ -32,8 +38,7 @@ re_contribution <- function(object, groups = NULL, time = NULL, coords = NULL,
     if (any(new) && !allow.new.levels) {
       stop("New levels of `", gnames[k], "` in newdata: ",
            paste(utils::head(unique(g[new]), 5), collapse = ", "),
-           ". Use allow.new.levels = TRUE to predict them with a zero random effect.",
-           call. = FALSE)
+           ". Use allow.new.levels = TRUE to predict them.", call. = FALSE)
     }
     seen <- !is.na(idx)
     if (mode == "slopes") {
@@ -42,13 +47,17 @@ re_contribution <- function(object, groups = NULL, time = NULL, coords = NULL,
       contrib <- rowSums(B[idx[seen], , drop = FALSE] * powers[seen, , drop = FALSE])
     } else {
       contrib <- re[[1]][idx[seen]]
+      prior_var[new] <- prior_var[new] + object$varcomp$sigma2_b[[gnames[k]]]
+      if (!is.null(post_var)) post_var[seen] <- post_var[seen] + rv[[k]][idx[seen]]
     }
-    out[seen] <- out[seen] + contrib
-    out[is.na(g)] <- NA
+    zb[seen] <- zb[seen] + contrib
+    zb[is.na(g)] <- NA
   }
-  if (mode == "slopes") out[is.na(time)] <- NA
-  out
+  if (mode == "slopes") zb[is.na(time)] <- NA
+  list(zb = zb, post_var = post_var, prior_var = prior_var)
 }
+
+re_contribution <- function(...) re_parts(...)$zb
 
 # Put new feature columns in training order: by name when newdata has column
 # names, by position otherwise (or when training used the default x1, x2, ...
@@ -138,53 +147,113 @@ new_data_parts <- function(object, newdata, groups = NULL, time = NULL, coords =
 #'   `groups`, `time` or `coords` passed in `...`. If `NULL`, predictions for
 #'   the training data are returned.
 #' @param type `"response"` (default; probabilities for binomial models,
-#'   expected counts for Poisson models) or `"link"` (the linear predictor
-#'   f(X) + Zb).
+#'   expected counts for Poisson and negative binomial models) or `"link"`
+#'   (the linear predictor f(X) + Zb).
 #' @param re.form Which random effects to include, as in `lme4`: `NULL`
 #'   (all), `NA` or `~0` (none: the network f(X) alone), or a formula such as
 #'   `~ (1 | school)` selecting some of several crossed intercepts.
-#' @param allow.new.levels Logical. Levels not seen in training get a random
-#'   effect of 0 when `TRUE` (the default here, unlike `lme4`); when `FALSE`
-#'   they raise an error. In spatial models every location is "new"-safe:
-#'   effects at new coordinates are obtained by kriging.
+#' @param allow.new.levels Logical. When `TRUE` (the default here, unlike
+#'   `lme4`), levels not seen in training are predicted as set by
+#'   `new.groups`; when `FALSE` they raise an error. In spatial models every
+#'   location is "new"-safe: effects at new coordinates are obtained by
+#'   kriging.
+#' @param new.groups How GLMMs predict, on the response scale, a row with a
+#'   level not seen in training, whose random effect \eqn{b_k \sim N(0,
+#'   \sigma^2_{b_k})} is unknown. `"marginal"` (default) averages over it,
+#'   giving the population mean for a new group: \eqn{\exp(\eta + \sum_k
+#'   \sigma^2_{b_k}/2)} for Poisson and negative binomial models,
+#'   \eqn{\Phi(\eta / \sqrt{1 + \sum_k \sigma^2_{b_k}})} for the probit link,
+#'   and 30-point Gauss-Hermite quadrature for the logit link, where \eqn{\eta}
+#'   is f(X) plus the effects of the row's seen levels (a crossed row with
+#'   one level seen integrates over the unseen factor only). `"zero"` sets the
+#'   unknown effects to 0 and returns \eqn{g^{-1}(\eta)}, the response of a
+#'   typical (median) new group, as `lme4`'s `predict(allow.new.levels =
+#'   TRUE)` does. Rows whose levels were all seen, gaussian models, the link
+#'   scale and factors left out by `re.form` are unaffected.
+#' @param se.fit Logical; random-intercept models (gaussian and GLMM) with
+#'   `type = "link"` only. Also return the standard deviation of the
+#'   random-effect part \eqn{Zb} of each row: the square root of the summed
+#'   posterior (conditional) variances of the row's seen levels (see
+#'   `ranef(condVar = TRUE)`), plus \eqn{\sigma^2_{b_k}} for each unseen level.
+#'   It conditions on the estimated f(X) and variance components, and leaves
+#'   out the residual variance and the uncertainty in f(X), so it is not the
+#'   standard error of the whole prediction.
 #' @param ... For matrix fits: `groups`, `time`, `coords` for the new rows.
-#' @return A numeric vector.
+#' @return A numeric vector; with `se.fit = TRUE`, a list with elements
+#'   `fit` and `se.fit`.
 #' @export
 #' @examples
 #' \dontrun{
 #' predict(fit, newdata = d)                 # f(X) + Zb
 #' predict(fit, newdata = d, re.form = NA)   # f(X)
+#' predict(fit, newdata = d, type = "link", se.fit = TRUE)
 #' }
 predict.lmmnn <- function(object, newdata = NULL, type = c("response", "link"),
-                          re.form = NULL, allow.new.levels = TRUE, ...) {
+                          re.form = NULL, allow.new.levels = TRUE,
+                          new.groups = c("marginal", "zero"), se.fit = FALSE, ...) {
   type <- match.arg(type)
+  new.groups <- match.arg(new.groups)
   which <- re_form_groups(object, re.form)
   include_re <- length(which) > 0
+  if (se.fit) check_se_fit(object, type, include_re)
   if (is.null(newdata)) {
-    eta <- if (include_re && setequal(which, names(object$ranef))) {
-      object$linear.predictors
-    } else {
-      if (include_re) stop("Partial re.form needs `newdata`.", call. = FALSE)
-      object$f_train
-    }
+    all_re <- include_re && setequal(which, names(object$ranef))
+    if (include_re && !all_re) stop("Partial re.form needs `newdata`.", call. = FALSE)
+    eta <- if (all_re) object$linear.predictors else object$f_train
     out <- if (type == "response") object$family$linkinv(eta) else eta
-    return(stats::napredict(object$na.action, out))
+    out <- stats::napredict(object$na.action, out)
+    if (se.fit) {
+      if (is.null(object$re_sd_train)) stop(se_fit_unavailable(), call. = FALSE)
+      return(list(fit = out, se.fit = stats::napredict(object$na.action, object$re_sd_train)))
+    }
+    return(out)
   }
   dots <- list(...)
   parts <- new_data_parts(object, newdata, groups = dots$groups, time = dots$time,
                           coords = dots$coords, need_re = include_re)
   eta <- predict_f_scaled(object, parts$X)
+  re <- NULL
   if (include_re) {
-    eta <- eta + re_contribution(object, parts$groups, parts$time, parts$coords,
-                                 allow.new.levels = allow.new.levels, which = which)
+    re <- re_parts(object, parts$groups, parts$time, parts$coords,
+                   allow.new.levels = allow.new.levels, which = which)
+    eta <- eta + re$zb
   }
-  if (type == "response") object$family$linkinv(eta) else eta
+  out <- if (type == "link") {
+    eta
+  } else if (object$mode == "glmm" && new.groups == "marginal" && !is.null(re)) {
+    glmm_marginal_mean(eta, re$prior_var, object$family)
+  } else {
+    object$family$linkinv(eta)
+  }
+  if (se.fit) {
+    if (is.null(re$post_var)) stop(se_fit_unavailable(), call. = FALSE)
+    return(list(fit = out, se.fit = sqrt(re$post_var + re$prior_var)))
+  }
+  out
+}
+
+check_se_fit <- function(object, type, include_re) {
+  if (!object$mode %in% c("intercepts", "glmm")) {
+    stop("se.fit = TRUE is available for random-intercept models only.", call. = FALSE)
+  }
+  if (type != "link") {
+    stop("se.fit is the standard deviation of Zb on the link scale: use type = \"link\".",
+         call. = FALSE)
+  }
+  if (!include_re) stop("se.fit = TRUE needs the random effects (re.form = NULL).", call. = FALSE)
+  if (is.null(object$ranef_var)) stop(se_fit_unavailable(), call. = FALSE)
+}
+
+se_fit_unavailable <- function() {
+  paste("Posterior variances of the random effects are not available for this fit",
+        "(fitted with an older version of the Python lmmnn library, or their",
+        "computation failed): refit the model.")
 }
 
 #' Predicted random effects of an lmmnn model
 #'
 #' Predicted random effects: BLUPs for Gaussian models; conditional modes for
-#' binomial and Poisson models.
+#' GLMMs.
 #' One data frame per grouping factor with the
 #' original level labels as row names (like `lme4::ranef()`): column
 #' `(Intercept)` for random intercepts, plus one column per power of time
@@ -192,22 +261,60 @@ predict.lmmnn <- function(object, newdata = NULL, type = c("response", "link"),
 #' unique training locations and their effect `b`.
 #'
 #' @param object A fitted `"lmmnn"` object.
+#' @param condVar Logical; random-intercept models only. Attach the posterior
+#'   (conditional) variances of the random effects to each data frame as
+#'   attribute `"postVar"`, a 1 x 1 x (number of levels) array, as `lme4` does.
+#'   Gaussian models: \eqn{diag((Z'Z/\sigma^2_e + D^{-1})^{-1})}; GLMMs: the
+#'   Laplace approximation \eqn{diag((Z'WZ + D^{-1})^{-1})} at the conditional
+#'   modes. They condition on the estimated variance components and f(X).
+#'   With crossed factors each is the variance of one factor's effect (the
+#'   covariance between factors is not kept, as in `lme4`).
+#'   `as.data.frame()` gives them as standard deviations (`condsd`).
 #' @param ... Unused.
 #' @return A list of data frames, of class `"ranef.lmmnn"`.
 #' @export
 #' @examples
 #' \dontrun{
 #' ranef(fit)$school
+#' as.data.frame(ranef(fit, condVar = TRUE))
 #' }
 #' @method ranef lmmnn
-ranef.lmmnn <- function(object, ...) {
-  object$ranef
+ranef.lmmnn <- function(object, condVar = FALSE, ...) {
+  out <- object$ranef
+  if (!condVar) return(out)
+  if (!object$mode %in% c("intercepts", "glmm")) {
+    stop("condVar = TRUE is available for random-intercept models only.", call. = FALSE)
+  }
+  if (is.null(object$ranef_var)) stop(se_fit_unavailable(), call. = FALSE)
+  for (k in seq_along(out)) {
+    v <- object$ranef_var[[k]]
+    attr(out[[k]], "postVar") <- array(unname(v), c(1L, 1L, length(v)))
+  }
+  out
 }
 
 #' @export
 print.ranef.lmmnn <- function(x, ...) {
-  print(unclass(x), ...)
+  print(lapply(unclass(x), function(d) { attr(d, "postVar") <- NULL; d }), ...)
   invisible(x)
+}
+
+#' @export
+as.data.frame.ranef.lmmnn <- function(x, row.names = NULL, optional = FALSE, ...) {
+  rows <- lapply(names(x), function(g) {
+    d <- x[[g]]
+    pv <- attr(d, "postVar")
+    do.call(rbind, lapply(seq_along(d), function(j) {
+      out <- data.frame(grpvar = g, term = names(d)[j],
+                        grp = factor(rownames(d), levels = rownames(d)),
+                        condval = d[[j]], stringsAsFactors = FALSE)
+      if (!is.null(pv)) out$condsd <- sqrt(as.numeric(pv))
+      out
+    }))
+  })
+  out <- do.call(rbind, rows)
+  rownames(out) <- NULL
+  out
 }
 
 #' Variance components of an lmmnn model
@@ -326,6 +433,104 @@ format_vc <- function(out, digits) {
   out
 }
 
+# Estimates, standard errors and Wald intervals of the variance components
+# (and theta), on the log scale, and of the ICCs, on the logit scale by the
+# delta method; as the Python estimator's variance_summary(). NULL without
+# the refit's covariance.
+variance_ci_table <- function(object, level = 0.95) {
+  V <- object$varcomp$log_vcov
+  if (is.null(V)) return(NULL)
+  stopifnot(length(level) == 1, level > 0, level < 1)
+  vc <- object$varcomp
+  nms <- rownames(V)
+  est <- vapply(nms, function(k) {
+    switch(k, Residual = vc$sigma2_e, theta = vc$theta, vc$sigma2_b[[k]])
+  }, numeric(1))
+  z <- stats::qnorm(0.5 + level / 2)
+  se_log <- sqrt(diag(V))
+  out <- data.frame(estimate = est, std_error = est * se_log,
+                    lower = est * exp(-z * se_log), upper = est * exp(z * se_log),
+                    row.names = nms)
+  resid <- latent_residual_variance(object$family)
+  if (is.null(resid) || !is.na(resid)) out <- rbind(out, icc_ci_table(est, V, resid, z))
+  out[] <- lapply(out, function(v) { v[is.nan(v)] <- NA; v })
+  out
+}
+
+icc_ci_table <- function(theta, V, residual, z) {
+  nms <- names(theta)
+  b <- setdiff(nms, c("Residual", "theta"))
+  total <- sum(theta[b]) + if (is.null(residual)) theta[["Residual"]] else residual
+  free <- stats::setNames(is.finite(diag(V)), nms)
+  rows <- lapply(b, function(k) {
+    icc <- theta[[k]] / total
+    rest <- total - theta[[k]]
+    if (!free[[k]]) return(c(icc, NA, NA, NA))
+    grad <- -theta / rest
+    grad[[k]] <- 1
+    g <- grad[free]
+    se_logit <- sqrt(drop(t(g) %*% V[free, free, drop = FALSE] %*% g))
+    lg <- stats::qlogis(icc)
+    c(icc, icc * (1 - icc) * se_logit,
+      stats::plogis(lg - z * se_logit), stats::plogis(lg + z * se_logit))
+  })
+  out <- as.data.frame(do.call(rbind, rows))
+  names(out) <- c("estimate", "std_error", "lower", "upper")
+  rownames(out) <- paste0("ICC:", b)
+  out
+}
+
+no_ci_message <- function(object) {
+  if (object$mode %in% c("slopes", "spatial")) {
+    return("Standard errors are not available for random-slope and spatial models (no full-data refit).")
+  }
+  if (isFALSE(object$control$refit_variances)) {
+    return("Standard errors need refit_variances = TRUE in lmmnn_control().")
+  }
+  "Standard errors are not available for this fit (older Python lmmnn library); refit the model."
+}
+
+#' Wald confidence intervals for the variance components of an lmmnn model
+#'
+#' Approximate intervals for the variance components of random-intercept
+#' models (gaussian and GLMM, with `refit_variances = TRUE`), from the observed
+#' information of the full-data likelihood that the refit maximises (the exact
+#' Gaussian likelihood, or the Laplace likelihood for GLMMs). Variances
+#' (and the negative binomial dispersion `theta`) get intervals on the log
+#' scale; the intraclass correlations `ICC:<factor>`, \eqn{\sigma^2_{b_k} /
+#' (\sum_j \sigma^2_{b_j} + \sigma^2_e)}, on the logit scale by the delta
+#' method. For binomial GLMMs the ICC is on the latent scale, with residual
+#' variance \eqn{\pi^2/3} (logit link) or 1 (probit link); Poisson and
+#' negative binomial models have no ICC, because theirs depends on the mean.
+#' A variance estimated at its lower bound (0) has no interval (`NA`).
+#'
+#' **f(X) is treated as known**, as in Wald inference for a mixed model with
+#' a fixed offset: the intervals leave out the uncertainty from training the
+#' network, so they are too narrow when f(X) is poorly determined.
+#'
+#' @param object A fitted `"lmmnn"` object.
+#' @param parm Names (as in the row names of the result) or indices of the
+#'   parameters; all by default.
+#' @param level Confidence level.
+#' @param ... Unused.
+#' @return A matrix with one row per parameter and columns for the lower and
+#'   upper limits. `summary(fit)$variance_ci` has the estimates and standard
+#'   errors too.
+#' @export
+#' @examples
+#' \dontrun{
+#' confint(fit)
+#' }
+confint.lmmnn <- function(object, parm, level = 0.95, ...) {
+  tab <- variance_ci_table(object, level)
+  if (is.null(tab)) stop(no_ci_message(object), call. = FALSE)
+  if (!missing(parm)) tab <- tab[parm, , drop = FALSE]
+  out <- as.matrix(tab[c("lower", "upper")])
+  colnames(out) <- paste(format(100 * c(1 - level, 1 + level) / 2, trim = TRUE,
+                                scientific = FALSE, digits = 3), "%")
+  out
+}
+
 #' @export
 fitted.lmmnn <- function(object, ...) {
   stats::napredict(object$na.action, object$fitted.values)
@@ -336,8 +541,9 @@ fitted.lmmnn <- function(object, ...) {
 #' @param object A fitted `"lmmnn"` object.
 #' @param type `"response"` (observed minus fitted, the latter including the
 #'   random effects), `"pearson"` (divided by the residual standard
-#'   deviation, by \eqn{\sqrt{p(1-p)}} for binomial models, or by
-#'   \eqn{\sqrt{\mu}} for Poisson models) or
+#'   deviation, by \eqn{\sqrt{p(1-p)}} for binomial models, by
+#'   \eqn{\sqrt{\mu}} for Poisson models, or by \eqn{\sqrt{\mu + \mu^2/\theta}}
+#'   for negative binomial models) or
 #'   `"deviance"` (signed square roots of the observations' contributions to
 #'   the deviance; the default for `lme4::glmer` fits, and equal to the
 #'   response residuals for gaussian models).
@@ -354,6 +560,7 @@ residuals.lmmnn <- function(object, type = c("response", "pearson", "deviance"),
     r <- switch(fam,
                 binomial = r / sqrt(mu * (1 - mu)),
                 poisson = r / sqrt(mu),
+                nbinom2 = r / sqrt(object$family$variance(mu)),
                 r / sqrt(object$varcomp$sigma2_e))
   } else if (type == "deviance" && fam != "gaussian") {
     r <- sign(r) * sqrt(object$family$dev.resids(y, mu, rep(1, length(y))))
@@ -386,6 +593,12 @@ group_summary <- function(object) {
   paste(names(object$ranef), vapply(object$ranef, nrow, 1L), sep = ", ", collapse = "; ")
 }
 
+family_label <- function(family) {
+  canonical <- c(gaussian = "identity", binomial = "logit", poisson = "log", nbinom2 = "log")
+  if (identical(unname(canonical[family$family]), family$link)) return(family$family)
+  paste0(family$family, " (", family$link, " link)")
+}
+
 estimation_note <- function(object) {
   refit <- !isFALSE(object$control$refit_variances)
   if (object$mode %in% c("slopes", "spatial")) {
@@ -394,6 +607,7 @@ estimation_note <- function(object) {
   if (object$mode == "glmm") {
     return(paste0("Laplace approximation; random effects are conditional modes",
                   if (refit) paste0("; variance", if (length(object$varcomp$sigma2_b) > 1) "s",
+                                    if (!is.null(object$varcomp$theta)) " and theta",
                                     " re-estimated on the full training data with f(X) fixed")))
   }
   # gaussian random intercepts: older fits (no residual minibatch estimate) had no refit
@@ -406,8 +620,9 @@ estimation_note <- function(object) {
 # The SGD (minibatch) variances, when they differ from the reported ones.
 minibatch_variances <- function(object) {
   vc <- object$varcomp
-  mb <- c(vc$sigma2_b_minibatch, Residual = vc$sigma2_e_minibatch)
-  rep <- c(vc$sigma2_b, Residual = if (!is.null(vc$sigma2_e_minibatch)) vc$sigma2_e)
+  mb <- c(vc$sigma2_b_minibatch, Residual = vc$sigma2_e_minibatch, theta = vc$theta_minibatch)
+  rep <- c(vc$sigma2_b, Residual = if (!is.null(vc$sigma2_e_minibatch)) vc$sigma2_e,
+           theta = if (!is.null(vc$theta_minibatch)) vc$theta)
   if (!length(mb) || identical(unname(mb), unname(rep[names(mb)]))) return(NULL)
   mb
 }
@@ -487,13 +702,16 @@ python_status <- function(object) {
 
 #' @export
 print.lmmnn <- function(x, digits = max(3, getOption("digits") - 3), ...) {
-  cat("LMMNN fit (mode: ", x$mode, ", family: ", x$family$family, ")\n", sep = "")
+  cat("LMMNN fit (mode: ", x$mode, ", family: ", family_label(x$family), ")\n", sep = "")
   if (!is.null(x$formula)) cat("Formula:", deparse1(x$formula), "\n")
   cat("Network:", describe_network(x), "\n")
   est <- estimation_note(x)
   if (!is.null(est)) cat("Estimation:", est, "\n")
   cat("Random effects:\n")
   print(VarCorr(x), digits = digits)
+  if (!is.null(x$varcomp$theta)) {
+    cat("Dispersion (theta):", format(x$varcomp$theta, digits = digits), "\n")
+  }
   cat("Number of obs: ", x$nobs, ", groups: ", group_summary(x), "\n", sep = "")
   cat("Epochs:", x$n_epochs, "\n")
   bad <- convergence_problems(x)
@@ -517,12 +735,17 @@ print.lmmnn <- function(x, digits = max(3, getOption("digits") - 3), ...) {
 #' Summarise an lmmnn fit
 #'
 #' @param object A fitted `"lmmnn"` object.
+#' @param level Confidence level of the Wald intervals of the variance
+#'   components (see [confint.lmmnn()]).
 #' @param ... Unused.
 #' @return An object of class `"summary.lmmnn"` with the variance
 #'   components, group sizes, scaled residuals, network description and
-#'   training history summary.
+#'   training history summary; `variance_ci` is a data frame with the
+#'   estimate, standard error and Wald interval of each variance component,
+#'   intraclass correlation and dispersion (random-intercept models with the
+#'   full-data refit; `NULL` otherwise).
 #' @export
-summary.lmmnn <- function(object, ...) {
+summary.lmmnn <- function(object, level = 0.95, ...) {
   h <- object$history
   last <- function(v) if (length(v)) v[length(v)] else NA_real_
   structure(list(
@@ -532,7 +755,9 @@ summary.lmmnn <- function(object, ...) {
     sigma2_b_minibatch = minibatch_variances(object),
     best_epoch = object$diagnostics$best_epoch,
     converged = object$diagnostics$converged,
-    varcor = VarCorr(object), nobs = object$nobs, groups = group_summary(object),
+    varcor = VarCorr(object), theta = object$varcomp$theta,
+    variance_ci = variance_ci_table(object, level), level = level,
+    nobs = object$nobs, groups = group_summary(object),
     resid = stats::quantile(residuals(object, type = "pearson"), na.rm = TRUE),
     n_epochs = object$n_epochs, epochs_max = object$control$epochs,
     loss = last(h$loss), val_loss = last(h$val_loss),
@@ -543,7 +768,7 @@ summary.lmmnn <- function(object, ...) {
 
 #' @export
 print.summary.lmmnn <- function(x, digits = max(3, getOption("digits") - 3), ...) {
-  cat("LMMNN fit (mode: ", x$mode, ", family: ", x$family$family, ")\n", sep = "")
+  cat("LMMNN fit (mode: ", x$mode, ", family: ", family_label(x$family), ")\n", sep = "")
   if (!is.null(x$formula)) cat("Formula:", deparse1(x$formula), "\n")
   cat("Network:", x$network, "\n")
   if (!is.null(x$estimation)) cat("Estimation:", x$estimation, "\n")
@@ -554,6 +779,15 @@ print.summary.lmmnn <- function(x, digits = max(3, getOption("digits") - 3), ...
   print(r, digits = digits)
   cat("\nRandom effects:\n")
   print(x$varcor, digits = digits)
+  if (!is.null(x$theta)) cat("Dispersion (theta):", format(x$theta, digits = digits), "\n")
+  if (!is.null(x$variance_ci)) {
+    cat("\nApproximate ", format(100 * x$level), "% Wald intervals (f(X) treated as known):\n",
+        sep = "")
+    ci <- x$variance_ci
+    names(ci) <- c("Estimate", "Std.Error", "Lower", "Upper")
+    print(ci, digits = digits)
+    cat("\n")
+  }
   if (length(x$sigma2_b_minibatch)) {
     cat("Variances from training alone: ",
         paste(names(x$sigma2_b_minibatch), format(x$sigma2_b_minibatch, digits = digits),

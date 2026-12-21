@@ -2,6 +2,8 @@
 
 S3method(VarCorr,lmmnn)
 S3method(as.data.frame,VarCorr.lmmnn)
+S3method(as.data.frame,ranef.lmmnn)
+S3method(confint,lmmnn)
 S3method(family,lmmnn)
 S3method(fitted,lmmnn)
 S3method(formula,lmmnn)
@@ -26,6 +28,7 @@ export(lmmnn_control)
 export(lmmnn_diagnostics)
 export(lmmnn_fit)
 export(load_lmmnn)
+export(nbinom2)
 export(parse_lmmnn_formula)
 export(py_require_lmmnn)
 export(ranef)
@@ -36,6 +39,7 @@ importFrom(nlme,
   ranef
 )
 importFrom(stats,
+  confint,
   family,
   fitted,
   formula,

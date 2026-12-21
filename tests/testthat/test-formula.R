@@ -56,6 +56,27 @@ test_that("poisson family gives glmm", {
   expect_equal(parse_lmmnn_formula(y ~ x + (1 | g) + (1 | h), "poisson")$mode, "glmm")
 })
 
+test_that("probit binomial and negative binomial families give glmm", {
+  pf <- parse_lmmnn_formula(y ~ x + (1 | g), binomial("probit"))
+  expect_equal(pf$mode, "glmm")
+  expect_equal(lmmnn:::py_family(pf$family), "binomial_probit")
+  pf <- parse_lmmnn_formula(y ~ x + (1 | g) + (1 | h), nbinom2())
+  expect_equal(pf$mode, "glmm")
+  expect_equal(lmmnn:::py_family(pf$family), "negbin")
+  expect_equal(lmmnn:::py_family(binomial()), "binomial")
+  expect_equal(lmmnn:::py_family(poisson()), "poisson")
+  expect_equal(parse_lmmnn_formula(y ~ x + (1 | g), "nbinom2")$mode, "glmm")
+  # a family object of the same name from another package (glmmTMB::nbinom2())
+  other <- structure(list(family = "nbinom2", link = "log", variance = function(mu) mu),
+                     class = "family")
+  fam <- lmmnn:::check_family(other)
+  expect_null(fam$theta)
+  expect_error(fam$variance(1), "estimated when the model is fitted")
+  expect_error(nbinom2("sqrt"), "log link only")
+  skip_if_not_installed("MASS")
+  expect_error(lmmnn:::check_family(MASS::negative.binomial(2)), "use family = nbinom2\\(\\)")
+})
+
 test_that("unsupported combinations error clearly", {
   expect_error(parse_lmmnn_formula(y ~ x + (1 | g) + gp(a, b)), "spatial gp\\(\\) term with grouping")
   expect_error(parse_lmmnn_formula(y ~ x + (1 + t | s), binomial()), "not supported with family = binomial")
@@ -70,6 +91,8 @@ test_that("unsupported combinations error clearly", {
   expect_error(parse_lmmnn_formula(y ~ x + (1 | g), Gamma()), "Only gaussian")
   expect_error(parse_lmmnn_formula(y ~ x + (1 + t | s), poisson()), "not supported with family = poisson")
   expect_error(parse_lmmnn_formula(y ~ x + gp(a, b), poisson()), "not supported with family = poisson")
-  expect_error(parse_lmmnn_formula(y ~ x + (1 | g), binomial("probit")), "Only gaussian")
+  expect_error(parse_lmmnn_formula(y ~ x + (1 | g), binomial("cloglog")), "Only gaussian")
+  expect_error(parse_lmmnn_formula(y ~ x + (1 + t | s), nbinom2()), "not supported with family = nbinom2")
+  expect_error(parse_lmmnn_formula(y ~ x + gp(a, b), binomial("probit")), "not supported with family = binomial")
   expect_error(parse_lmmnn_formula(y ~ x + gp(a)), "two or more")
 })

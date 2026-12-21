@@ -4,10 +4,20 @@
 \alias{ranef.lmmnn}
 \title{Predicted random effects of an lmmnn model}
 \usage{
-\method{ranef}{lmmnn}(object, ...)
+\method{ranef}{lmmnn}(object, condVar = FALSE, ...)
 }
 \arguments{
 \item{object}{A fitted \code{"lmmnn"} object.}
+
+\item{condVar}{Logical; random-intercept models only. Attach the posterior
+(conditional) variances of the random effects to each data frame as
+attribute \code{"postVar"}, a 1 x 1 x (number of levels) array, as \code{lme4} does.
+Gaussian models: \eqn{diag((Z'Z/\sigma^2_e + D^{-1})^{-1})}; GLMMs: the
+Laplace approximation \eqn{diag((Z'WZ + D^{-1})^{-1})} at the conditional
+modes. They condition on the estimated variance components and f(X).
+With crossed factors each is the variance of one factor's effect (the
+covariance between factors is not kept, as in \code{lme4}).
+\code{as.data.frame()} gives them as standard deviations (\code{condsd}).}
 
 \item{...}{Unused.}
 }
@@ -16,7 +26,7 @@ A list of data frames, of class \code{"ranef.lmmnn"}.
 }
 \description{
 Predicted random effects: BLUPs for Gaussian models; conditional modes for
-binomial and Poisson models.
+GLMMs.
 One data frame per grouping factor with the
 original level labels as row names (like \code{lme4::ranef()}): column
 \code{(Intercept)} for random intercepts, plus one column per power of time
@@ -26,5 +36,6 @@ unique training locations and their effect \code{b}.
 \examples{
 \dontrun{
 ranef(fit)$school
+as.data.frame(ranef(fit, condVar = TRUE))
 }
 }

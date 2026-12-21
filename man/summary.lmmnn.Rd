@@ -4,17 +4,23 @@
 \alias{summary.lmmnn}
 \title{Summarise an lmmnn fit}
 \usage{
-\method{summary}{lmmnn}(object, ...)
+\method{summary}{lmmnn}(object, level = 0.95, ...)
 }
 \arguments{
 \item{object}{A fitted \code{"lmmnn"} object.}
+
+\item{level}{Confidence level of the Wald intervals of the variance
+components (see \code{\link[=confint.lmmnn]{confint.lmmnn()}}).}
 
 \item{...}{Unused.}
 }
 \value{
 An object of class \code{"summary.lmmnn"} with the variance
 components, group sizes, scaled residuals, network description and
-training history summary.
+training history summary; \code{variance_ci} is a data frame with the
+estimate, standard error and Wald interval of each variance component,
+intraclass correlation and dispersion (random-intercept models with the
+full-data refit; \code{NULL} otherwise).
 }
 \description{
 Summarise an lmmnn fit

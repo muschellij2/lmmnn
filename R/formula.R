@@ -94,13 +94,15 @@ parse_bar_lhs <- function(lhs) {
 #'   (`"slopes"`). `|` estimates all correlations between the random
 #'   coefficients, `||` fixes them at zero.
 #' * `+ gp(lon, lat)`: spatial Gaussian-process random effect (`"spatial"`).
-#' * `family = binomial()` or `poisson()` with `(1 | g)` or crossed
-#'   `(1 | g1) + (1 | g2)`: logistic or Poisson GLMM (`"glmm"`), fitted with
-#'   the Laplace approximation, as `lme4::glmer` does.
+#' * `family = binomial()` (logit or probit link), `poisson()` or
+#'   [nbinom2()] with `(1 | g)` or crossed `(1 | g1) + (1 | g2)`: binomial,
+#'   Poisson or negative binomial GLMM (`"glmm"`), fitted with the Laplace
+#'   approximation, as `lme4::glmer` and `glmmTMB` do.
 #'
 #' @param formula A two-sided formula.
 #' @param family A [stats::family()] object (or function / name): `gaussian`
-#'   (identity link), `binomial` (logit link) or `poisson` (log link).
+#'   (identity link), `binomial` (logit or probit link), `poisson` (log link)
+#'   or [nbinom2()] (negative binomial, log link).
 #' @return A list of class `"lmmnn_formula"` with elements `mode`, `fixed`
 #'   (the fixed-effect formula, response included), `groups` (list of
 #'   grouping terms, each with `name` and `expr`), `time`, `slope_degree`,
@@ -222,11 +224,22 @@ check_family <- function(family) {
   if (is.character(family)) family <- get(family, mode = "function", envir = parent.frame(2))
   if (is.function(family)) family <- family()
   if (!inherits(family, "family")) stop("`family` must be a family object.", call. = FALSE)
-  if (family$family == "gaussian" && family$link == "identity") return(family)
-  if (family$family == "binomial" && family$link == "logit") return(family)
-  if (family$family == "poisson" && family$link == "log") return(family)
-  stop("Only gaussian(link = 'identity'), binomial(link = 'logit') and ",
-       "poisson(link = 'log') are supported.", call. = FALSE)
+  ok <- switch(family$family,
+               gaussian = family$link == "identity",
+               binomial = family$link %in% c("logit", "probit"),
+               poisson = family$link == "log",
+               nbinom2 = family$link == "log",
+               FALSE)
+  if (ok) {
+    # glmmTMB::nbinom2() and ours: the estimated theta is filled in after fitting
+    return(if (family$family == "nbinom2") nbinom2_family(NULL) else family)
+  }
+  if (grepl("^Negative Binomial", family$family)) {
+    stop("A negative binomial with fixed theta (MASS::negative.binomial()) is not supported; ",
+         "use family = nbinom2(), which estimates theta.", call. = FALSE)
+  }
+  stop("Only gaussian(link = 'identity'), binomial(link = 'logit' or 'probit'), ",
+       "poisson(link = 'log') and nbinom2() are supported.", call. = FALSE)
 }
 
 #' @export

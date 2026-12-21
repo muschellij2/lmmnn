@@ -507,6 +507,13 @@ no_ci_message <- function(object) {
 #' **f(X) is treated as known**, as in Wald inference for a mixed model with
 #' a fixed offset: the intervals leave out the uncertainty from training the
 #' network, so they are too narrow when f(X) is poorly determined.
+#' In simulations with few observations per group, coverage of the residual
+#' variance fell as low as 7-23% and of the ICC to 28-62% (nominal 95%);
+#' the random-intercept variance was less affected. A bootstrap that retrains
+#' the network recovered most of the coverage in pilot runs but is not yet in
+#' the package. Until it is, read these intervals as lower bounds on the
+#' uncertainty, especially with few observations per group. The same applies
+#' to `se.fit` in [predict()][predict.lmmnn] and to `ranef(condVar = TRUE)`.
 #'
 #' @param object A fitted `"lmmnn"` object.
 #' @param parm Names (as in the row names of the result) or indices of the

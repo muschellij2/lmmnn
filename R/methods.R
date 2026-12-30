@@ -512,22 +512,37 @@ no_ci_message <- function(object) {
 #' @param parm Names (as in the row names of the result) or indices of the
 #'   parameters; all by default.
 #' @param level Confidence level.
-#' @param ... Unused.
+#' @param method `"wald"` (default; the intervals described above) or
+#'   `"boot"`: the retraining parametric bootstrap, [bootstrap_variances()],
+#'   whose `lower` / `upper` (the recommended `normal_fb` interval) are
+#'   returned. It retrains the network `B` times, so it takes much longer; see
+#'   [bootstrap_variances()] for the cost and the intervals.
+#' @param ... Unused with `method = "wald"`; with `method = "boot"` further
+#'   arguments of [bootstrap_variances()] (`B`, `kind`, `seed`, `warm_start`,
+#'   `n_jobs`).
 #' @return A matrix with one row per parameter and columns for the lower and
 #'   upper limits. `summary(fit)$variance_ci` has the estimates and standard
-#'   errors too.
+#'   errors too. With `method = "boot"` the bootstrap result is the attribute
+#'   `"bootstrap"`.
 #' @export
 #' @examples
 #' \dontrun{
 #' confint(fit)
 #' }
-confint.lmmnn <- function(object, parm, level = 0.95, ...) {
-  tab <- variance_ci_table(object, level)
+confint.lmmnn <- function(object, parm, level = 0.95, method = c("wald", "boot"), ...) {
+  method <- match.arg(method)
+  tab <- if (method == "boot") {
+    boot <- bootstrap_variances(object, level = level, ...)
+    as.data.frame(boot)[c("lower", "upper")]
+  } else {
+    variance_ci_table(object, level)
+  }
   if (is.null(tab)) stop(no_ci_message(object), call. = FALSE)
   if (!missing(parm)) tab <- tab[parm, , drop = FALSE]
   out <- as.matrix(tab[c("lower", "upper")])
   colnames(out) <- paste(format(100 * c(1 - level, 1 + level) / 2, trim = TRUE,
                                 scientific = FALSE, digits = 3), "%")
+  if (method == "boot") attr(out, "bootstrap") <- boot
   out
 }
 

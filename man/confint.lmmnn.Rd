@@ -4,7 +4,7 @@
 \alias{confint.lmmnn}
 \title{Wald confidence intervals for the variance components of an lmmnn model}
 \usage{
-\method{confint}{lmmnn}(object, parm, level = 0.95, ...)
+\method{confint}{lmmnn}(object, parm, level = 0.95, method = c("wald", "boot"), ...)
 }
 \arguments{
 \item{object}{A fitted \code{"lmmnn"} object.}
@@ -14,12 +14,21 @@ parameters; all by default.}
 
 \item{level}{Confidence level.}
 
-\item{...}{Unused.}
+\item{method}{\code{"wald"} (default; the intervals described above) or
+\code{"boot"}: the retraining parametric bootstrap, \code{\link[=bootstrap_variances]{bootstrap_variances()}},
+whose \code{lower} / \code{upper} (the recommended \code{normal_fb} interval) are
+returned. It retrains the network \code{B} times, so it takes much longer; see
+\code{\link[=bootstrap_variances]{bootstrap_variances()}} for the cost and the intervals.}
+
+\item{...}{Unused with \code{method = "wald"}; with \code{method = "boot"} further
+arguments of \code{\link[=bootstrap_variances]{bootstrap_variances()}} (\code{B}, \code{kind}, \code{seed}, \code{warm_start},
+\code{n_jobs}).}
 }
 \value{
 A matrix with one row per parameter and columns for the lower and
 upper limits. \code{summary(fit)$variance_ci} has the estimates and standard
-errors too.
+errors too. With \code{method = "boot"} the bootstrap result is the attribute
+\code{"bootstrap"}.
 }
 \description{
 Approximate intervals for the variance components of random-intercept

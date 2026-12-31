@@ -427,7 +427,6 @@ lmmnn_engine <- function(X, y, mode, groups, levels, time, coords, slope_degree,
          "observations (as in lme4): otherwise the random-effect and residual variances ",
          "are not identifiable.", call. = FALSE)
   }
-  check_python()
   n <- nrow(X)
   y_raw <- y
   y <- switch(family$family, binomial = binary_response(y),
@@ -436,6 +435,7 @@ lmmnn_engine <- function(X, y, mode, groups, levels, time, coords, slope_degree,
   if (anyNA(y)) stop("Missing values in the response.", call. = FALSE)
   y_center <- if (family$family == "gaussian" && control$center_y) mean(y) else 0
 
+  check_python()  # after the input checks above, which need no Python
   dropout <- control$dropout
   if (!is.null(dropout)) dropout <- if (length(dropout) == 1) dropout else as.list(dropout)
   est <- .lmmnn_py$LMMNN(

@@ -10,6 +10,9 @@
 .lmmnn_python_ref <- "136fddf90ff18e63885bf5fdbcfb015a7b775c2d"
 .lmmnn_python_version <- ">=3.10,<3.13"
 .lmmnn_tensorflow <- "tensorflow>=2.16"
+# NumPy 2.6.0 (Dec 2026) breaks `import tensorflow` ("'builtin_function_or_method' object
+# has no attribute '_tf_api_names'") on Python 3.12; keep below it until TensorFlow supports it.
+.lmmnn_numpy_pin <- "numpy<2.6"
 # Intel macOS only has TensorFlow 2.16 (numpy < 2); Keras >= 3.16 calls
 # np.array(copy=None), which needs numpy >= 2, so model saving breaks there.
 .lmmnn_keras_pin <- "keras<3.16; platform_system == 'Darwin' and platform_machine == 'x86_64'"
@@ -51,7 +54,7 @@ py_require_lmmnn <- function(python_version = Sys.getenv("LMMNN_PYTHON_VERSION",
                              ...) {
   if (!nzchar(python_version)) python_version <- .lmmnn_python_version
   invisible(reticulate::py_require(
-    c(lmmnn_requirement(), .lmmnn_tensorflow, .lmmnn_keras_pin),
+    c(lmmnn_requirement(), .lmmnn_tensorflow, .lmmnn_numpy_pin, .lmmnn_keras_pin),
     python_version = python_version,
     ...
   ))
@@ -118,7 +121,7 @@ install_lmmnn <- function(envname = "r-lmmnn", method = "auto",
                           ref = .lmmnn_python_ref,
                           tensorflow = .lmmnn_tensorflow, ...) {
   invisible(reticulate::py_install(
-    c(lmmnn_requirement(ref), tensorflow, .lmmnn_keras_pin),
+    c(lmmnn_requirement(ref), tensorflow, .lmmnn_numpy_pin, .lmmnn_keras_pin),
     envname = envname, method = method, pip = TRUE, ...
   ))
 }

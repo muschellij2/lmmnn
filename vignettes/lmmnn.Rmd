@@ -322,10 +322,10 @@ Wald inference for a mixed model with a fixed offset, so they leave out the
 uncertainty from training the network. With few observations per group this
 matters: in simulations, coverage of the residual variance fell as low as
 7-23% and of the ICC to 28-62% (nominal 95%), while the random-intercept
-variance was less affected. A bootstrap that retrains the network recovered
-most of the coverage in pilot runs but is not yet in the package, so read these
-intervals (and `se.fit`, and `ranef(condVar = TRUE)`) as lower bounds on the
-uncertainty.
+variance was less affected. A bootstrap that retrains the network (see
+"Bootstrap intervals that retrain the network" below) recovered most of the
+coverage in pilot runs, so read the Wald intervals (and `se.fit`, and
+`ranef(condVar = TRUE)`) as lower bounds on the uncertainty.
 
 
 ``` r
@@ -373,16 +373,56 @@ fitted object keeps. `confint(fit, method = "boot", ...)` returns just its
 `lower`/`upper`, the recommended interval (bias-corrected normal on the log or
 logit scale, with a percentile fallback at the boundary).
 
-```{r, eval = FALSE}
-confint(fit)                                   # Wald: fast, f(X) treated as known
-bt <- bootstrap_variances(fit, B = 200, seed = 1, n_jobs = 4)
-bt                                             # estimate, lower, upper, boundary, ...
-cbind(wald = confint(fit)["ICC:school", ], boot = unlist(bt["ICC:school", c("lower", "upper")]))
+
+``` r
+# B = 40 refits of the 100-school model, on 4 worker processes; use B >= 200
+# for real analyses.
+bt <- bootstrap_variances(fit, B = 40, seed = 1, n_jobs = 4)
+bt
+#> Retraining bootstrap for the variance components (parametric, B = 40, level 0.95)
+#> The network was retrained B times; f(X) uncertainty is included.
+#>            estimate lower upper n_boot n_at_bound boundary
+#> Residual      0.997 0.975 1.050     40          0    FALSE
+#> school        2.230 1.620 2.990     40          0    FALSE
+#> ICC:school    0.691 0.614 0.747     40          0    FALSE
+#> lower/upper: bias-corrected normal interval with a boundary fallback (normal_fb_*); other intervals are in the columns of the object.
 ```
 
-`test_random_effect(fit, B = 200)` is a retraining-bootstrap likelihood-ratio
-test of a zero random-effect variance (keep its default `warm_start = FALSE`:
-warm starts oversize it), and `residual_variance_crossfit(fit)` a cross-fitted,
+Side by side with the Wald intervals (the bootstrap `lower`/`upper` are also
+what `confint(fit, method = "boot", B = 40, seed = 1, n_jobs = 4)` returns):
+
+
+``` r
+cmp <- data.frame(estimate = bt$estimate,
+                  wald_lower = confint(fit)[, 1], wald_upper = confint(fit)[, 2],
+                  boot_lower = bt$lower, boot_upper = bt$upper,
+                  row.names = rownames(bt))
+round(cmp, 3)
+#>            estimate wald_lower wald_upper boot_lower boot_upper
+#> Residual      0.997      0.954      1.043      0.975      1.054
+#> school        2.230      1.685      2.951      1.615      2.989
+#> ICC:school    0.691      0.627      0.748      0.614      0.747
+```
+
+As above, these are the intervals of one simulated dataset; they are not
+evidence about coverage.
+
+`test_random_effect()` is a retraining-bootstrap likelihood-ratio test of a
+zero random-effect variance (keep its default `warm_start = FALSE`: warm starts
+oversize it; use `B` of 200 or more for a real analysis):
+
+
+``` r
+test_random_effect(fit, B = 19, seed = 1, n_jobs = 4)
+#> Retraining-bootstrap likelihood-ratio test of sigma_b^2 = 0 for `school`
+#>   statistic = 4215, p-value = 0.05 (19 of B = 19 refits used)
+#>   asymptotic chi-bar-square p-value (treats f as known): 0
+```
+
+With `B = 19`, 0.05 = 1 / 20 is the smallest p-value the test can report: no
+null refit reached the observed statistic.
+
+`residual_variance_crossfit(fit)` is a cross-fitted,
 bias-corrected residual variance (`K * (B + 1)` networks; gaussian models only;
 check it against `bootstrap_variances()` before relying on it, see its help).
 Random-slope and spatial models have none of these.

@@ -1,7 +1,31 @@
+# lmmnn 0.2.0
+
+* Retraining-bootstrap inference, wrapping pylmmnn's `bootstrap_variances()`,
+  `test_random_effect()` and `residual_variance_crossfit()` (pin moved to
+  `136fddf`): `bootstrap_variances(fit, B, kind, level, seed, warm_start,
+  n_jobs)` gives intervals for the variances and ICCs that include the
+  uncertainty from training the network (`lower`/`upper` are the recommended
+  `normal_fb` interval); `confint(fit, method = "boot")` returns them;
+  `test_random_effect(fit, factor, B, ...)` is a bootstrap likelihood-ratio
+  test of a zero variance (`warm_start = FALSE` by default: warm starts oversize
+  the test); `residual_variance_crossfit(fit, K, B, ...)` is a cross-fitted,
+  bias-corrected residual variance for gaussian models (check it against
+  `bootstrap_variances()`; see its help). They retrain the network `B` times
+  (`K * (B + 1)` for the cross-fit), use the data the fit keeps (new `train`
+  element) and error for random-slope and spatial models and for re-loaded
+  fits.
+* Python requirements: the pylmmnn pin moved to `136fddf` (needed for the three
+  methods above), and `numpy<2.6` is required because NumPy 2.6.0 breaks
+  `import tensorflow` on Python 3.12.
+* Fixed: `lmmnn_fit()` and `lmmnn()` validate the response (e.g. counts for
+  `poisson()`) before requiring Python, so those errors no longer need it.
+* The vignette runs the bootstrap example (Wald vs retraining-bootstrap
+  intervals, random-effect test).
+
 # lmmnn 0.1.0
 
 * Initial version: an R interface, via reticulate, to the Python `lmmnn`
-  library (Simchoni and Rosset, 2023), pinned to commit `136fddf` of the
+  library (Simchoni and Rosset, 2023), pinned to commit `a5b6fae` of the
   `main` branch of <https://github.com/muschellij2/pylmmnn>.
 * `lmmnn()`: `lme4`-style formula interface for crossed random intercepts,
   random slopes on time (`(1 + t | s)`, `(1 + poly(t, d) | s)`, `||`),
@@ -19,20 +43,6 @@
   negative binomial theta of random-intercept models, from the observed
   information of the full-data refit with f(X) treated as known:
   `confint(fit)`, and a table in `summary(fit)` (`summary(fit)$variance_ci`).
-* Retraining-bootstrap inference, wrapping pylmmnn's `bootstrap_variances()`,
-  `test_random_effect()` and `residual_variance_crossfit()` (pin moved to
-  `136fddf`): `bootstrap_variances(fit, B, kind, level, seed, warm_start,
-  n_jobs)` gives intervals for the variances and ICCs that include the
-  uncertainty from training the network (`lower`/`upper` are the recommended
-  `normal_fb` interval); `confint(fit, method = "boot")` returns them;
-  `test_random_effect(fit, factor, B, ...)` is a bootstrap likelihood-ratio
-  test of a zero variance (`warm_start = FALSE` by default: warm starts oversize
-  the test); `residual_variance_crossfit(fit, K, B, ...)` is a cross-fitted,
-  bias-corrected residual variance for gaussian models (check it against
-  `bootstrap_variances()`; see its help). They retrain the network `B` times
-  (`K * (B + 1)` for the cross-fit), use the data the fit keeps (new `train`
-  element) and error for random-slope and spatial models and for re-loaded
-  fits.
 * `ranef(fit, condVar = TRUE)` attaches the posterior variances of the random
   intercepts (attribute `"postVar"`, as `lme4`); `as.data.frame()` of the
   result gives `condval` and `condsd`.

@@ -95,6 +95,20 @@ test_that("no validation split: empty validation index", {
   expect_identical(lmmnn_diagnostics(fit)$validation_index, integer())
 })
 
+test_that("a validation split that leaves no rows warns in R (pylmmnn >= a5b6fae)", {
+  skip_if_no_lmmnn()
+  # every group a singleton: 'within_groups' keeps each group's only row for training
+  set.seed(15)
+  d <- data.frame(x1 = runif(300), id = sprintf("i%03d", 1:300))
+  d$y <- rbinom(300, 1, plogis(d$x1 - 0.5))
+  expect_warning(
+    fit <- lmmnn(y ~ x1 + (1 | id), d, family = binomial(), seed = 1,
+                 control = small_control(validation_split = 0.1)),
+    "left no validation rows"
+  )
+  expect_identical(lmmnn_diagnostics(fit)$validation_index, integer())
+})
+
 test_that("refit_variances = FALSE warns, in R, when SGD variances are far from the refit", {
   skip_if_no_lmmnn()
   s <- sim_intercepts(n = 1000, q = 20, seed = 15)

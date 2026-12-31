@@ -515,6 +515,8 @@ lmmnn_engine <- function(X, y, mode, groups, levels, time, coords, slope_degree,
     nobs = n,
     y = y,
     y_center = y_center,
+    # what the retraining-bootstrap methods refit on (the estimator keeps no data)
+    train = if (mode %in% c("intercepts", "glmm")) list(X = X, groups = groups),
     varcomp = varcomp,
     ranef = ranef,
     ranef_var = ranef_var,

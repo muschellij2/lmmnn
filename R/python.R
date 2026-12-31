@@ -7,7 +7,7 @@
 # branch; `tools/check-python-sync.R` and the `python-sync` workflow compare it
 # against the fork and against upstream (gsimchoni/lmmnn).
 .lmmnn_python_repo <- "https://github.com/muschellij2/pylmmnn"
-.lmmnn_python_ref <- "a5b6faeb7615b4a417f13b56c539c1a90295c405"
+.lmmnn_python_ref <- "136fddf90ff18e63885bf5fdbcfb015a7b775c2d"
 .lmmnn_python_version <- ">=3.10,<3.13"
 .lmmnn_tensorflow <- "tensorflow>=2.16"
 # Intel macOS only has TensorFlow 2.16 (numpy < 2); Keras >= 3.16 calls

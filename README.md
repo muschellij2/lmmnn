@@ -76,7 +76,12 @@ full data with f(X) fixed; random-slope and spatial models report the minibatch
 (SGD) estimates. `confint(fit)` and `summary(fit)` give approximate Wald
 intervals for the re-estimated variances, intraclass correlations and the
 negative binomial dispersion; they treat f(X) as known, so they leave out the
-uncertainty from training the network. `lmmnn_diagnostics(fit)` shows the best epoch, the validation
+uncertainty from training the network. `bootstrap_variances(fit, B = 200,
+n_jobs = 4)` (or `confint(fit, method = "boot")`) gives intervals from a
+parametric bootstrap that **retrains the network `B` times**, so they include
+it; `test_random_effect(fit)` is the matching likelihood-ratio test of a zero
+random-effect variance, and `residual_variance_crossfit(fit)` a cross-fitted
+residual variance (see their help for cost and caveats). `lmmnn_diagnostics(fit)` shows the best epoch, the validation
 rows and whether each solver converged.
 
 Fitted models can be saved with `saveRDS()` (or `save_lmmnn()`) and used after

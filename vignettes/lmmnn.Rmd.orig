@@ -258,6 +258,31 @@ head(as.data.frame(ranef(fit, condVar = TRUE)))
 predict(fit, test[1:3, ], type = "link", se.fit = TRUE)
 ```
 
+## Bootstrap intervals that retrain the network
+
+The Wald intervals above treat f(X) as known. `bootstrap_variances()` refits the
+whole model, network included, on `B` parametric-bootstrap data sets, so its
+intervals include the uncertainty from training f(X). **It trains the network
+`B` times** (200 by default): try a small `B` first, and spread the refits over
+processes with `n_jobs`. It uses the data the model was fit on, which the
+fitted object keeps. `confint(fit, method = "boot", ...)` returns just its
+`lower`/`upper`, the recommended interval (bias-corrected normal on the log or
+logit scale, with a percentile fallback at the boundary).
+
+```{r, eval = FALSE}
+confint(fit)                                   # Wald: fast, f(X) treated as known
+bt <- bootstrap_variances(fit, B = 200, seed = 1, n_jobs = 4)
+bt                                             # estimate, lower, upper, boundary, ...
+cbind(wald = confint(fit)["ICC:school", ], boot = unlist(bt["ICC:school", c("lower", "upper")]))
+```
+
+`test_random_effect(fit, B = 200)` is a retraining-bootstrap likelihood-ratio
+test of a zero random-effect variance (keep its default `warm_start = FALSE`:
+warm starts oversize it), and `residual_variance_crossfit(fit)` a cross-fitted,
+bias-corrected residual variance (`K * (B + 1)` networks; gaussian models only;
+check it against `bootstrap_variances()` before relying on it, see its help).
+Random-slope and spatial models have none of these.
+
 ## Saving models
 
 Python objects do not survive `saveRDS()`, but an `lmmnn` fit keeps its
